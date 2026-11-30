@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unrealeased]
+
+### Added
+- Added configurable NEC (Not Elsewhere Classified) suggestion score scaling through `nec_suggestions_score_scale`, supporting reduced ranking or exclusion of NEC entries. The setting is preserved in SAYT artifacts and defaults to unchanged scores.
+
 ## [0.3.1] - 2026-11-30
 
 ### Changed
