@@ -89,6 +89,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
                 min_chars=3,
                 max_suggestions=5,
                 include_tied_suggestions=True,
+                nec_suggestions_score_scale=0.9,
             )
 
             results = suggester.suggest("car")
@@ -168,6 +169,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             min_chars=self._min_chars,
             max_suggestions=self._max_suggestions,
             include_tied_suggestions=self._include_tied_suggestions,
+            nec_suggestions_score_scale=self._nec_suggestions_score_scale,
         )
 
     @classmethod
@@ -178,6 +180,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
         min_chars: int,
         max_suggestions: int,
         include_tied_suggestions: bool,
+        nec_suggestions_score_scale: float,
         retriever_specs: Sequence[RetrieverSpec],
         retrievers: list[_ConfiguredRetriever],
         stored_retrievers: Sequence[StoredRetrieverSpec] | None = None,
@@ -191,6 +194,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
         suggester._min_chars = min_chars
         suggester._max_suggestions = max_suggestions
         suggester._include_tied_suggestions = include_tied_suggestions
+        suggester._nec_suggestions_score_scale = nec_suggestions_score_scale
         suggester._retriever_specs = tuple(retriever_specs)
         suggester._retrievers = retrievers
         suggester._stored_retrievers = (
@@ -244,6 +248,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             min_chars=manifest.min_chars,
             max_suggestions=manifest.max_suggestions,
             include_tied_suggestions=manifest.include_tied_suggestions,
+            nec_suggestions_score_scale=manifest.nec_suggestions_score_scale,
             retriever_specs=retriever_specs,
             retrievers=retrievers,
             stored_retrievers=manifest.retrievers,

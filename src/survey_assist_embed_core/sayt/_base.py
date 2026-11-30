@@ -29,8 +29,9 @@ class BaseCorpusBound:
     _min_chars: int
     _max_suggestions: int
     _include_tied_suggestions: bool
+    _nec_suggestions_score_scale: float
     _retriever_specs: tuple[RetrieverSpec, ...]
-    _weights: WeightSpecs
+    _weight_specs: WeightSpecs
 
     def __init__(
         self,
@@ -66,10 +67,11 @@ class BaseCorpusBound:
         search_text_col: str = "title",
         display_text_col: str | None = None,
         retrievers: Sequence[RetrieverSpec] | None = None,
+        weights: WeightSpecs | None = None,
         min_chars: int = 4,
         max_suggestions: int = 10,
         include_tied_suggestions: bool = False,
-        weights: WeightSpecs | None = None,
+        nec_suggestions_score_scale: float = 1.0,
     ) -> CorpusBoundT:
         """Build a corpus-bound SAYT object from CSV input."""
         corpus_rows = load_corpus_from_csv(
@@ -84,4 +86,5 @@ class BaseCorpusBound:
             weights=weights,
             max_suggestions=max_suggestions,
             include_tied_suggestions=include_tied_suggestions,
+            nec_suggestions_score_scale=nec_suggestions_score_scale,
         )

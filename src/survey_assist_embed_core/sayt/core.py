@@ -204,6 +204,7 @@ class SaytGlobalSettings(BaseModel):
     min_chars: int
     max_suggestions: int
     include_tied_suggestions: bool
+    nec_suggestions_score_scale: float
 
 
 class SaytCorpusSummary(BaseModel):
