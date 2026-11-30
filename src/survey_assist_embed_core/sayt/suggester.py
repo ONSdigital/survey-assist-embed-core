@@ -519,6 +519,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
                 min_chars=self._min_chars,
                 max_suggestions=self._max_suggestions,
                 include_tied_suggestions=self._include_tied_suggestions,
+                nec_suggestions_score_scale=self._nec_suggestions_score_scale,
             ),
             corpus=SaytCorpusSummary(
                 size=self._corpus.size,

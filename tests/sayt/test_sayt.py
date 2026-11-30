@@ -162,11 +162,15 @@ def test_from_csv_builds_and_suggests(tmp_path, small_corpus):
         min_chars=3,
         max_suggestions=2,
         include_tied_suggestions=True,
+        nec_suggestions_score_scale=0.9,
         weights=WeightSpecs(specs=[PrefixWeightSpec()]),
     )
 
     assert suggester.suggest("car")[0].startswith("Car")
     assert len(suggester.suggest("car")) == 4
+    assert suggester.get_config().settings.nec_suggestions_score_scale == pytest.approx(
+        0.9
+    )
 
 
 def test_from_csv_uses_search_column_as_default_display(tmp_path, small_corpus):
@@ -226,6 +230,7 @@ def test_from_artifact_restores_prefix_suggester(
         min_chars=3,
         max_suggestions=2,
         include_tied_suggestions=True,
+        nec_suggestions_score_scale=0.9,
         weights=WeightSpecs(specs=[PrefixWeightSpec(weights=prefix_weights)]),
     ).build_artifact(tmp_path / "artifact")
 
@@ -236,12 +241,14 @@ def test_from_artifact_restores_prefix_suggester(
         min_chars=3,
         max_suggestions=2,
         include_tied_suggestions=True,
+        nec_suggestions_score_scale=0.9,
         weights=WeightSpecs(specs=[PrefixWeightSpec(weights=prefix_weights)]),
     )
     restored_config = restored.get_config()
     expected_config = expected.get_config()
 
     assert restored_config.settings.min_chars == 3
+    assert restored_config.settings.nec_suggestions_score_scale == pytest.approx(0.9)
     assert not restored.suggest("ca")
     assert restored.suggest("car")
     assert restored.suggest("car") == expected.suggest("car")
@@ -348,6 +355,7 @@ def test_get_config_returns_rich_runtime_summary(small_corpus):
         min_chars=3,
         max_suggestions=5,
         include_tied_suggestions=True,
+        nec_suggestions_score_scale=0.9,
         retrievers=[
             PrefixRetrieverSpec(),
             NgramRetrieverSpec(n=4, max_df=1.0),
@@ -365,6 +373,7 @@ def test_get_config_returns_rich_runtime_summary(small_corpus):
         "min_chars": 3,
         "max_suggestions": 5,
         "include_tied_suggestions": True,
+        "nec_suggestions_score_scale": pytest.approx(0.9),
     }
     assert config.corpus.model_dump() == {
         "size": suggester._corpus.size,
