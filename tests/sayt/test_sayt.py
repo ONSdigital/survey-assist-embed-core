@@ -42,6 +42,16 @@ class _CustomWeightSpec:
         return self.weights
 
 
+@pytest.fixture
+def nec_corpus():
+    """Return equally matching NEC and non-NEC suggestions."""
+    return [
+        ("car services", "A services NEC"),
+        ("car services", "Car Wash"),
+        ("car services", "Other services"),
+    ]
+
+
 def test_constructor_rejects_unknown_kwargs(small_corpus):
     """Reject unknown constructor kwargs during config validation."""
     with pytest.raises(TypeError, match="unexpected keyword argument"):
@@ -144,12 +154,13 @@ def test_clean_corpus_warns_and_falls_back_when_display_is_missing():
 
 
 def test_from_csv_builds_and_suggests(tmp_path, small_corpus):
-    """Build a suggester from CSV and apply the configured cutoff tie policy."""
+    """Build from CSV and apply the configured tie policy and NEC scaling."""
+    corpus = [*small_corpus, ("Car services", "Other car services")]
     csv_path = tmp_path / "responses.csv"
     df = pd.DataFrame(
         {
-            "search": [x[0] for x in small_corpus],
-            "display": [x[1] for x in small_corpus],
+            "search": [x[0] for x in corpus],
+            "display": [x[1] for x in corpus],
         }
     )
     df.to_csv(csv_path, index=False)
@@ -171,6 +182,12 @@ def test_from_csv_builds_and_suggests(tmp_path, small_corpus):
     assert suggester.get_config().settings.nec_suggestions_score_scale == pytest.approx(
         0.9
     )
+    scores = {
+        suggestion.display_text: suggestion.score
+        for suggestion in suggester.suggest_with_scores("car", num_suggestions=10)
+    }
+    assert scores["Other car services"] == pytest.approx(0.9)
+    assert scores["Car Wash"] == pytest.approx(1.0)
 
 
 def test_from_csv_uses_search_column_as_default_display(tmp_path, small_corpus):
@@ -223,9 +240,10 @@ def test_from_csv_rejects_missing_display_column(tmp_path, small_corpus):
 def test_from_artifact_restores_prefix_suggester(
     tmp_path, small_corpus, prefix_weights
 ):
-    """Round-trip a prefix-only artifact into a working suggester."""
+    """Round-trip a prefix-only artifact while preserving NEC scores."""
+    corpus = [*small_corpus, ("Car services", "Other car services")]
     artifact_dir = SAYTBuilder(
-        small_corpus,
+        corpus,
         retrievers=[PrefixRetrieverSpec()],
         min_chars=3,
         max_suggestions=2,
@@ -236,7 +254,7 @@ def test_from_artifact_restores_prefix_suggester(
 
     restored = SAYTSuggester.from_artifact(artifact_dir)
     expected = SAYTSuggester(
-        small_corpus,
+        corpus,
         retrievers=[PrefixRetrieverSpec()],
         min_chars=3,
         max_suggestions=2,
@@ -256,6 +274,13 @@ def test_from_artifact_restores_prefix_suggester(
     assert restored.suggest_with_scores("car wa") == expected.suggest_with_scores(
         "car wa"
     )
+    restored_scores = restored.suggest_with_scores("car", num_suggestions=10)
+    assert restored_scores == expected.suggest_with_scores("car", num_suggestions=10)
+    scores = {
+        suggestion.display_text: suggestion.score for suggestion in restored_scores
+    }
+    assert scores["Other car services"] == pytest.approx(0.9)
+    assert scores["Car Wash"] == pytest.approx(1.0)
     assert restored_config.weight_specs == expected_config.weight_specs
     assert restored_config.settings == expected_config.settings
     assert restored_config.corpus == expected_config.corpus
@@ -603,6 +628,101 @@ def test_suggest_with_scores_defaults_to_config_max_suggestions(small_corpus):
         "Car Waxing",
         "Car Wash",
     ]
+
+
+@pytest.mark.parametrize(
+    ("scale", "expected_texts", "expected_scores"),
+    [
+        (0.0, ["Car Wash"], [1.0]),
+        (
+            0.5,
+            ["Car Wash", "A services NEC", "Other services"],
+            [1.0, 0.5, 0.5],
+        ),
+        (
+            1.0,
+            ["A services NEC", "Car Wash", "Other services"],
+            [1.0, 1.0, 1.0],
+        ),
+    ],
+)
+def test_suggest_applies_nec_scaling_before_ranking_and_cutoff(
+    nec_corpus, scale, expected_texts, expected_scores
+):
+    """Apply NEC scaling and removal consistently through both public methods."""
+    suggester = SAYTSuggester(
+        nec_corpus,
+        retrievers=[PrefixRetrieverSpec()],
+        weights=WeightSpecs(specs=[PrefixWeightSpec()]),
+        nec_suggestions_score_scale=scale,
+    )
+
+    results = suggester.suggest_with_scores("car", num_suggestions=3)
+
+    assert [result.display_text for result in results] == expected_texts
+    assert [result.score for result in results] == pytest.approx(expected_scores)
+    assert suggester.suggest("car", num_suggestions=3) == expected_texts
+    assert suggester.suggest("car", num_suggestions=1) == expected_texts[:1]
+    assert suggester.suggest_with_scores("car", num_suggestions=1) == results[:1]
+
+
+def test_suggest_defaults_to_unchanged_nec_scores(nec_corpus):
+    """Keep NEC scores unchanged when the scale is omitted or explicitly one."""
+    default_suggester = SAYTSuggester(
+        nec_corpus,
+        retrievers=[PrefixRetrieverSpec()],
+        weights=WeightSpecs(specs=[PrefixWeightSpec()]),
+    )
+    explicit_suggester = SAYTSuggester(
+        nec_corpus,
+        retrievers=[PrefixRetrieverSpec()],
+        weights=WeightSpecs(specs=[PrefixWeightSpec()]),
+        nec_suggestions_score_scale=1.0,
+    )
+
+    results = default_suggester.suggest_with_scores("car")
+
+    assert results == explicit_suggester.suggest_with_scores("car")
+    assert [result.display_text for result in results] == [
+        "A services NEC",
+        "Car Wash",
+        "Other services",
+    ]
+    assert [result.score for result in results] == pytest.approx([1.0, 1.0, 1.0])
+    assert default_suggester.suggest("car") == explicit_suggester.suggest("car")
+
+
+@pytest.mark.parametrize(
+    ("scale", "include_ties", "expected_texts"),
+    [
+        (0.5, False, ["Car Wash"]),
+        (0.5, True, ["Car Wash"]),
+        (1.0, False, ["A services NEC"]),
+        (1.0, True, ["A services NEC", "Car Wash", "Other services"]),
+    ],
+)
+def test_suggest_applies_nec_scaling_before_cutoff_ties(
+    nec_corpus, scale, include_ties, expected_texts
+):
+    """Expand only ties remaining after NEC scores have been scaled."""
+    suggester = SAYTSuggester(
+        nec_corpus,
+        retrievers=[PrefixRetrieverSpec()],
+        weights=WeightSpecs(specs=[PrefixWeightSpec()]),
+        nec_suggestions_score_scale=scale,
+    )
+
+    results = suggester.suggest_with_scores(
+        "car", num_suggestions=1, include_tied_suggestions=include_ties
+    )
+
+    assert [result.display_text for result in results] == expected_texts
+    assert (
+        suggester.suggest(
+            "car", num_suggestions=1, include_tied_suggestions=include_ties
+        )
+        == expected_texts
+    )
 
 
 def test_suggest_respects_explicit_num_suggestions(small_corpus):
