@@ -1,6 +1,7 @@
 """Shared bootstrap helpers for corpus-bound SAYT classes."""
 
 # pylint: disable=too-few-public-methods, too-many-arguments
+# ruff: noqa: PLR0913
 
 import os
 from collections.abc import Iterable, Sequence
@@ -31,7 +32,7 @@ class BaseCorpusBound:
     _retriever_specs: tuple[RetrieverSpec, ...]
     _weights: WeightSpecs
 
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         corpus: Iterable[tuple[object, object]] | Iterable[str],
         *,
@@ -58,7 +59,7 @@ class BaseCorpusBound:
         )
 
     @classmethod
-    def from_csv[CorpusBoundT: "BaseCorpusBound"](  # noqa: PLR0913
+    def from_csv[CorpusBoundT: "BaseCorpusBound"](
         cls: type[CorpusBoundT],
         file_path: str | os.PathLike,
         *,
