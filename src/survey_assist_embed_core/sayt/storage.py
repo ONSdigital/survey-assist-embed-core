@@ -50,7 +50,7 @@ class StoredRetrieverSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class SaytArtifactManifest:
+class SaytArtifactManifest:  # pylint: disable=too-many-instance-attributes
     """Structured manifest data for a persisted SAYT artifact."""
 
     min_chars: int
