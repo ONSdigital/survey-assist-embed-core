@@ -170,7 +170,7 @@ def test_builder_persists_default_min_chars_and_weights(tmp_path, small_corpus):
     manifest = json.loads((artifact_dir / "manifest.json").read_text(encoding="utf-8"))
 
     assert manifest["min_chars"] == 3
-    assert manifest["nec_suggestions_score_scale"] == pytest.approx(1.0)
+    assert manifest["nec_suggestions_score_scale"] == pytest.approx(0.8)
     assert manifest["weight_specs"] == [
         {"retriever_name": "prefix", "weights": {"3": 5.0, "6": 4.0}},
         {"retriever_name": "ngram", "weights": {"3": 4.0, "6": 3.0}},

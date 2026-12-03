@@ -15,7 +15,6 @@ from survey_assist_utils.logging import get_logger
 
 from survey_assist_embed_core.sayt._base import BaseCorpusBound
 from survey_assist_embed_core.sayt.core import (
-    DEFAULT_MIN_CHARS,
     CleanCorpus,
     SaytArtifactProvenance,
     SaytConfiguration,
@@ -117,10 +116,10 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
         *,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
-        min_chars: int = DEFAULT_MIN_CHARS,
-        max_suggestions: int = 10,
-        include_tied_suggestions: bool = False,
-        nec_suggestions_score_scale: float = 1.0,
+        min_chars: int = SaytGlobalSettings().min_chars,
+        max_suggestions: int = SaytGlobalSettings().max_suggestions,
+        include_tied_suggestions: bool = SaytGlobalSettings().include_tied_suggestions,
+        nec_suggestions_score_scale: float = SaytGlobalSettings().nec_suggestions_score_scale,
     ) -> None:
         """Initialise a suggester for a cleaned response corpus.
 
@@ -131,16 +130,17 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
                 standard prefix, n-gram, and semantic spec set is used.
             weights: Optional retriever weight specifications. When omitted, the
                 standard prefix, n-gram, and semantic weight set is used.
-            min_chars: Minimum query length before retrieval runs.
+            min_chars: Minimum query length before retrieval runs. Defaults to 3.
             max_suggestions: Default maximum number of ranked suggestions to
-                return.
-            include_tied_suggestions: Whether to include items tied at the cutoff score,
-                allowing results to exceed ``max_suggestions``. Defaults to False.
+                return. Defaults to 10.
+            include_tied_suggestions: Whether to include items tied at the cutoff
+                score, allowing results to exceed ``max_suggestions``.
+                Defaults to False.
             nec_suggestions_score_scale: Multiplier for scaling scores of NEC
                 (Not Elsewhere Classified) suggestions in range [0, 1].
                 A scale of 0.0 removes NEC suggestions. A scale of 1.0 leaves
                 NEC scores unchanged. Values in (0, 1.0) de-emphasize NEC
-                entries in ranking. Defaults to 1.0.
+                entries in ranking. Defaults to 0.8.
         """
         super().__init__(
             corpus,

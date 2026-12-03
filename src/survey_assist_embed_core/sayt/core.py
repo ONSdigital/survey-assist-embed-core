@@ -13,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 _WS_RE = re.compile(r"\s+")
 _NON_ALNUM_SPACE_RE = re.compile(r"[^a-z ]+")
-DEFAULT_MIN_CHARS = 3
 
 
 def _normalise(text: object) -> str:
@@ -197,14 +196,14 @@ def validate_nec_suggestions_score_scale(value: object) -> float:
 
 
 class SaytGlobalSettings(BaseModel):
-    """Describe suggester-wide runtime settings."""
+    """Define shared SAYT runtime settings and their defaults."""
 
     model_config = ConfigDict(extra="forbid")
 
-    min_chars: int
-    max_suggestions: int
-    include_tied_suggestions: bool
-    nec_suggestions_score_scale: float
+    min_chars: int = 3
+    max_suggestions: int = 10
+    include_tied_suggestions: bool = False
+    nec_suggestions_score_scale: float = 0.8
 
 
 class SaytCorpusSummary(BaseModel):

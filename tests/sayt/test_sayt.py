@@ -666,8 +666,8 @@ def test_suggest_applies_nec_scaling_before_ranking_and_cutoff(
     assert suggester.suggest_with_scores("car", num_suggestions=1) == results[:1]
 
 
-def test_suggest_defaults_to_unchanged_nec_scores(nec_corpus):
-    """Keep NEC scores unchanged when the scale is omitted or explicitly one."""
+def test_suggest_defaults_to_scaled_nec_scores(nec_corpus):
+    """Scale NEC scores by 0.8 when the scale is omitted."""
     default_suggester = SAYTSuggester(
         nec_corpus,
         retrievers=[PrefixRetrieverSpec()],
@@ -677,18 +677,18 @@ def test_suggest_defaults_to_unchanged_nec_scores(nec_corpus):
         nec_corpus,
         retrievers=[PrefixRetrieverSpec()],
         weights=WeightSpecs(specs=[PrefixWeightSpec()]),
-        nec_suggestions_score_scale=1.0,
+        nec_suggestions_score_scale=0.8,
     )
 
     results = default_suggester.suggest_with_scores("car")
 
     assert results == explicit_suggester.suggest_with_scores("car")
     assert [result.display_text for result in results] == [
-        "A services NEC",
         "Car Wash",
+        "A services NEC",
         "Other services",
     ]
-    assert [result.score for result in results] == pytest.approx([1.0, 1.0, 1.0])
+    assert [result.score for result in results] == pytest.approx([1.0, 0.8, 0.8])
     assert default_suggester.suggest("car") == explicit_suggester.suggest("car")
 
 

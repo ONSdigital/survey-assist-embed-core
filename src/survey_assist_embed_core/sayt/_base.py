@@ -7,8 +7,8 @@ import os
 from collections.abc import Iterable, Sequence
 
 from survey_assist_embed_core.sayt.core import (
-    DEFAULT_MIN_CHARS,
     CleanCorpus,
+    SaytGlobalSettings,
     validate_include_tied_suggestions,
     validate_max_suggestions,
     validate_min_chars,
@@ -39,10 +39,10 @@ class BaseCorpusBound:
         *,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
-        min_chars: int = DEFAULT_MIN_CHARS,
-        max_suggestions: int = 10,
-        include_tied_suggestions: bool = False,
-        nec_suggestions_score_scale: float = 1.0,
+        min_chars: int = SaytGlobalSettings().min_chars,
+        max_suggestions: int = SaytGlobalSettings().max_suggestions,
+        include_tied_suggestions: bool = SaytGlobalSettings().include_tied_suggestions,
+        nec_suggestions_score_scale: float = SaytGlobalSettings().nec_suggestions_score_scale,
     ) -> None:
         """Validate and store the shared corpus-bound SAYT configuration."""
         self._corpus = CleanCorpus.model_validate(corpus)
@@ -68,10 +68,10 @@ class BaseCorpusBound:
         display_text_col: str | None = None,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
-        min_chars: int = 4,
-        max_suggestions: int = 10,
-        include_tied_suggestions: bool = False,
-        nec_suggestions_score_scale: float = 1.0,
+        min_chars: int = SaytGlobalSettings().min_chars,
+        max_suggestions: int = SaytGlobalSettings().max_suggestions,
+        include_tied_suggestions: bool = SaytGlobalSettings().include_tied_suggestions,
+        nec_suggestions_score_scale: float = SaytGlobalSettings().nec_suggestions_score_scale,
     ) -> CorpusBoundT:
         """Build a corpus-bound SAYT object from CSV input."""
         corpus_rows = load_corpus_from_csv(
