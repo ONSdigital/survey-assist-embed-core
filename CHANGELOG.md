@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unrealeased]
 
+## [0.3.2] - 2026-12-04
+
 ### Added
 
+- Updated survey-assist-utils version
 - Added configurable NEC (Not Elsewhere Classified) suggestion score scaling through `nec_suggestions_score_scale`, supporting reduced ranking or exclusion of NEC entries. Scaling is applied after combining retriever scores and before final ranking and suggestion limits. The setting is preserved in SAYT artifacts and defaults to 0.8, reducing NEC scores by 20%.
 
 ### Changed
