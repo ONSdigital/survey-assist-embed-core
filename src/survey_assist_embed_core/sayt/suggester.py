@@ -15,7 +15,6 @@ from survey_assist_utils.logging import get_logger
 
 from survey_assist_embed_core.sayt._base import BaseCorpusBound
 from survey_assist_embed_core.sayt.core import (
-    DEFAULT_MIN_CHARS,
     CleanCorpus,
     SaytArtifactProvenance,
     SaytConfiguration,
@@ -27,6 +26,7 @@ from survey_assist_embed_core.sayt.core import (
     SaytWeightSpecsSummary,
     Suggestion,
     _normalise,
+    apply_nec_suggestions_score_scale,
     take_with_ties,
 )
 from survey_assist_embed_core.sayt.retriever_specs import Retriever, RetrieverSpec
@@ -70,6 +70,9 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
       same score as the last suggestion within the limit. If True, results may
       exceed the requested count (or ``max_suggestions`` when no count is
       supplied). If False, that count is a strict upper limit.
+    - ``nec_suggestions_score_scale``: multiplier for scaling scores of NEC
+      (Not Elsewhere Classified) suggestions in range [0, 1]. A scale of 0
+      removes NEC suggestions; values in (0, 1.0) de-emphasize them.
 
     Examples:
         Basic usage with an in-memory corpus:
@@ -85,6 +88,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
                 min_chars=3,
                 max_suggestions=5,
                 include_tied_suggestions=True,
+                nec_suggestions_score_scale=0.9,
             )
 
             results = suggester.suggest("car")
@@ -112,9 +116,10 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
         *,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
-        min_chars: int = DEFAULT_MIN_CHARS,
-        max_suggestions: int = 10,
-        include_tied_suggestions: bool = False,
+        min_chars: int = SaytGlobalSettings().min_chars,
+        max_suggestions: int = SaytGlobalSettings().max_suggestions,
+        include_tied_suggestions: bool = SaytGlobalSettings().include_tied_suggestions,
+        nec_suggestions_score_scale: float = SaytGlobalSettings().nec_suggestions_score_scale,
     ) -> None:
         """Initialise a suggester for a cleaned response corpus.
 
@@ -125,11 +130,17 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
                 standard prefix, n-gram, and semantic spec set is used.
             weights: Optional retriever weight specifications. When omitted, the
                 standard prefix, n-gram, and semantic weight set is used.
-            min_chars: Minimum query length before retrieval runs.
+            min_chars: Minimum query length before retrieval runs. Defaults to 3.
             max_suggestions: Default maximum number of ranked suggestions to
-                return.
-            include_tied_suggestions: Whether to include items tied at the cutoff score,
-                allowing results to exceed ``max_suggestions``. Defaults to False.
+                return. Defaults to 10.
+            include_tied_suggestions: Whether to include items tied at the cutoff
+                score, allowing results to exceed ``max_suggestions``.
+                Defaults to False.
+            nec_suggestions_score_scale: Multiplier for scaling scores of NEC
+                (Not Elsewhere Classified) suggestions in range [0, 1].
+                A scale of 0.0 removes NEC suggestions. A scale of 1.0 leaves
+                NEC scores unchanged. Values in (0, 1.0) de-emphasize NEC
+                entries in ranking. Defaults to 0.8.
         """
         super().__init__(
             corpus,
@@ -138,6 +149,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             min_chars=min_chars,
             max_suggestions=max_suggestions,
             include_tied_suggestions=include_tied_suggestions,
+            nec_suggestions_score_scale=nec_suggestions_score_scale,
         )
         self._weight_specs.warn_for_retriever_names(
             [spec.name for spec in self._retriever_specs]
@@ -157,6 +169,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             min_chars=self._min_chars,
             max_suggestions=self._max_suggestions,
             include_tied_suggestions=self._include_tied_suggestions,
+            nec_suggestions_score_scale=self._nec_suggestions_score_scale,
         )
 
     @classmethod
@@ -167,6 +180,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
         min_chars: int,
         max_suggestions: int,
         include_tied_suggestions: bool,
+        nec_suggestions_score_scale: float,
         retriever_specs: Sequence[RetrieverSpec],
         retrievers: list[_ConfiguredRetriever],
         stored_retrievers: Sequence[StoredRetrieverSpec] | None = None,
@@ -180,6 +194,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
         suggester._min_chars = min_chars
         suggester._max_suggestions = max_suggestions
         suggester._include_tied_suggestions = include_tied_suggestions
+        suggester._nec_suggestions_score_scale = nec_suggestions_score_scale
         suggester._retriever_specs = tuple(retriever_specs)
         suggester._retrievers = retrievers
         suggester._stored_retrievers = (
@@ -233,6 +248,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             min_chars=manifest.min_chars,
             max_suggestions=manifest.max_suggestions,
             include_tied_suggestions=manifest.include_tied_suggestions,
+            nec_suggestions_score_scale=manifest.nec_suggestions_score_scale,
             retriever_specs=retriever_specs,
             retrievers=retrievers,
             stored_retrievers=manifest.retrievers,
@@ -394,14 +410,21 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             weights=weights,
         )
 
-        combined_result = self._combine_suggestions(results_by_kind)
+        combined_suggestions = self._combine_suggestions(results_by_kind)
+
+        combined_results = apply_nec_suggestions_score_scale(
+            combined_suggestions, self._nec_suggestions_score_scale
+        )
+
         ranked_results = take_with_ties(
-            combined_result,
+            combined_results,
             limit=num_suggestions,
             display_text_value_counts=self._corpus.display_text_value_counts,
         )
+
         if include_tied_suggestions is None:
             include_tied_suggestions = self._include_tied_suggestions
+
         return (
             ranked_results
             if include_tied_suggestions
@@ -496,6 +519,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
                 min_chars=self._min_chars,
                 max_suggestions=self._max_suggestions,
                 include_tied_suggestions=self._include_tied_suggestions,
+                nec_suggestions_score_scale=self._nec_suggestions_score_scale,
             ),
             corpus=SaytCorpusSummary(
                 size=self._corpus.size,

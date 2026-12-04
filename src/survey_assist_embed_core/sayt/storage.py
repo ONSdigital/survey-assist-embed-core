@@ -16,6 +16,7 @@ from survey_assist_embed_core.sayt.core import (
     validate_include_tied_suggestions,
     validate_max_suggestions,
     validate_min_chars,
+    validate_nec_suggestions_score_scale,
 )
 from survey_assist_embed_core.sayt.retriever_specs import (
     ArtifactRetrieverSpec,
@@ -49,12 +50,13 @@ class StoredRetrieverSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class SaytArtifactManifest:
+class SaytArtifactManifest:  # pylint: disable=too-many-instance-attributes
     """Structured manifest data for a persisted SAYT artifact."""
 
     min_chars: int
     max_suggestions: int
     include_tied_suggestions: bool
+    nec_suggestions_score_scale: float
     corpus_file: str
     corpus_size: int
     retrievers: tuple[StoredRetrieverSpec, ...]
@@ -154,6 +156,7 @@ def build_artifact_manifest(  # noqa: PLR0913 pylint: disable = R0913
     min_chars: int,
     max_suggestions: int,
     include_tied_suggestions: bool,
+    nec_suggestions_score_scale: float,
     retriever_specs: tuple[RetrieverSpec, ...],
     weight_specs: WeightSpecs,
 ) -> SaytArtifactManifest:
@@ -169,6 +172,7 @@ def build_artifact_manifest(  # noqa: PLR0913 pylint: disable = R0913
             for index, spec in enumerate(retriever_specs)
         ),
         weight_specs=weight_specs,
+        nec_suggestions_score_scale=nec_suggestions_score_scale,
     )
 
 
@@ -204,6 +208,9 @@ def read_artifact_manifest(*, artifact_dir: str | Path) -> SaytArtifactManifest:
             max_suggestions=validate_max_suggestions(payload["max_suggestions"]),
             include_tied_suggestions=validate_include_tied_suggestions(
                 payload.get("include_tied_suggestions", True)
+            ),
+            nec_suggestions_score_scale=validate_nec_suggestions_score_scale(
+                payload.get("nec_suggestions_score_scale", 1.0)
             ),
             corpus_file=str(payload["corpus_file"]),
             corpus_size=int(payload["corpus_size"]),
@@ -298,6 +305,7 @@ def _serialise_manifest(manifest: SaytArtifactManifest) -> dict[str, object]:
         "min_chars": manifest.min_chars,
         "max_suggestions": manifest.max_suggestions,
         "include_tied_suggestions": manifest.include_tied_suggestions,
+        "nec_suggestions_score_scale": manifest.nec_suggestions_score_scale,
         "corpus_file": manifest.corpus_file,
         "corpus_size": manifest.corpus_size,
         "retrievers": [
