@@ -63,8 +63,8 @@ class PrefixRetriever:
             min_chars: Minimum query length required before retrieval runs.
         """
         self._min_chars = min_chars
-        self.search_terms = [search_norm for search_norm, _ in corpus.rows]
-        self.display_terms = [display_text for _, display_text in corpus.rows]
+        self.search_terms = [search_norm for search_norm, _, _ in corpus.rows]
+        self.display_terms = [display_text for _, display_text, _ in corpus.rows]
         self._index = self._build_index(self.search_terms)
 
     @staticmethod
@@ -120,6 +120,7 @@ class PrefixRetriever:
             Suggestion(
                 display_text=self.display_terms[row_ind],
                 score=scores[row_ind],
+                metadata={},
             )
             for row_ind in matched_inds
         ]
