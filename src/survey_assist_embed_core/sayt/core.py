@@ -31,6 +31,7 @@ class PersistedCorpusRow:
 
     search_text: str
     display_text: str
+    code: str
 
 
 class CleanCorpus(BaseModel):
@@ -127,7 +128,7 @@ class CleanCorpus(BaseModel):
     ) -> tuple[str, str, str]:
         """Convert persisted row data into the internal tuple format."""
         if isinstance(row, PersistedCorpusRow):
-            return (row.search_text, row.display_text, "")
+            return (row.search_text, row.display_text, row.code)
         search_text, display_text, code = row
         return (str(search_text), str(display_text), str(code))
 
@@ -141,7 +142,7 @@ class CleanCorpus(BaseModel):
             )
         cleaned: list[tuple[str, str, str]] = []
         for item in corpus:
-            item_tuple = item if isinstance(item, tuple) else (item, item)
+            item_tuple = item if isinstance(item, tuple) else (item, item, "")
             text = _normalise(item_tuple[0])
             if not text or text == "-9":
                 warnings.warn(

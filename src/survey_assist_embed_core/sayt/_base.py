@@ -30,7 +30,7 @@ class BaseCorpusBound:  # pylint: disable=too-few-public-methods
 
     def __init__(  # noqa: PLR0913 pylint: disable = R0913
         self,
-        corpus: Iterable[tuple[object, object]] | Iterable[str],
+        corpus: Iterable[tuple[object, object, object]] | Iterable[str],
         *,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
