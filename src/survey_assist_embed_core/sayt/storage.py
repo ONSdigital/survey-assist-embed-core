@@ -37,7 +37,7 @@ SAYT_ARTIFACT_TYPE = "sayt"
 SAYT_ARTIFACT_VERSION = 2
 MANIFEST_FILE_NAME = "manifest.json"
 CORPUS_FILE_NAME = "corpus.csv"
-_ARTIFACT_CORPUS_FIELDS = ["search_text", "display_text"]
+_ARTIFACT_CORPUS_FIELDS = ["search_text", "display_text", "code"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +66,8 @@ def load_corpus_from_csv(
     *,
     search_text_col: str = "title",
     display_text_col: str | None = None,
-) -> list[tuple[object, object]]:
+    code_col: str = "code",
+) -> list[tuple[object, object, object]]:
     """Load raw corpus tuples from a CSV file.
 
     Args:
@@ -75,12 +76,13 @@ def load_corpus_from_csv(
         search_text_col: Column containing the searchable text.
         display_text_col: Optional column containing display text. When
             omitted, the search column is reused for display values.
+        code_col: Column containing the code value.
 
     Returns:
-        Raw ``(search_text, display_text)`` tuples suitable for ``CleanCorpus``.
+        Raw ``(search_text, display_text, code)`` tuples suitable for ``CleanCorpus``.
 
     Raises:
-        ValueError: If the requested search or display column is missing.
+        ValueError: If the requested search, code or display column is missing.
     """
     with resolve_local_path(str(file_path)) as local_file:
         df = pd.read_csv(local_file)
@@ -90,7 +92,11 @@ def load_corpus_from_csv(
         display_text_col = search_text_col
     if display_text_col not in df.columns:
         raise ValueError(f"Column '{display_text_col}' not found in CSV")
-    return list(zip(df[search_text_col], df[display_text_col], strict=False))
+    if code_col not in df.columns:
+        raise ValueError(f"Column '{code_col}' not found in CSV")
+    return list(
+        zip(df[search_text_col], df[display_text_col], df[code_col], strict=False)
+    )
 
 
 def prepare_artifact_dir(
@@ -121,8 +127,9 @@ def write_artifact_corpus(corpus: CleanCorpus, *, artifact_dir: str | Path) -> P
             {
                 "search_text": search_text,
                 "display_text": display_text,
+                "code": code,
             }
-            for search_text, display_text in corpus.rows
+            for search_text, display_text, code in corpus.rows
         )
     return output_path
 
@@ -143,6 +150,7 @@ def read_artifact_corpus(
             PersistedCorpusRow(
                 search_text=row["search_text"],
                 display_text=row["display_text"],
+                code=row["code"],
             )
             for row in reader
         ]

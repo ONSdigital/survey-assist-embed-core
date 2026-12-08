@@ -108,7 +108,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
 
     def __init__(  # noqa: PLR0913 pylint: disable = R0913
         self,
-        corpus: Iterable[tuple[object, object]] | Iterable[str],
+        corpus: Iterable[tuple[object, object, object]] | Iterable[str],
         *,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
@@ -296,7 +296,16 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             for k, v in d.items():
                 combined_scores[k] = combined_scores.get(k, 0.0) + v
 
-        return [Suggestion(display_text=k, score=v) for k, v in combined_scores.items()]
+        return [
+            Suggestion(
+                display_text=k,
+                score=v,
+                metadata={
+                    "code": self._corpus.code_lookup.get(k, ""),
+                },
+            )
+            for k, v in combined_scores.items()
+        ]
 
     def _collect_retriever_results(
         self,

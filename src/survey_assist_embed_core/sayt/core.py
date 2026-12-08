@@ -36,14 +36,15 @@ class PersistedCorpusRow:
 class CleanCorpus(BaseModel):
     """Store cleaned and sorted SAYT rows and their derived lookup tables.
 
-    Instances are created from raw strings or ``(search_text, display_text)``
-    pairs and expose display-level duplication counts used for ranking.
+    Instances are created from raw strings or ``(search_text, display_text, code)``
+    sets and expose display-level duplication counts used for ranking.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
-    rows: list[tuple[str, str]] = Field(default_factory=list)
+    rows: list[tuple[str, str, str]] = Field(default_factory=list)
     size: int = 0
     _display_text_value_counts: dict[str, int] = PrivateAttr(default_factory=dict)
+    _code_lookup: dict[str, str] = PrivateAttr(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -58,7 +59,7 @@ class CleanCorpus(BaseModel):
 
         return {
             "rows": cls._clean_corpus(
-                cast(Iterable[str] | Iterable[tuple[object, object]], data)
+                cast(Iterable[str] | Iterable[tuple[object, object, object]], data)
             )
         }
 
@@ -66,6 +67,11 @@ class CleanCorpus(BaseModel):
     def display_text_value_counts(self) -> dict[str, int]:
         """Return per-display-text occurrence counts for the cleaned corpus."""
         return self._display_text_value_counts
+
+    @property
+    def code_lookup(self) -> dict[str, str]:
+        """Return per-display-text code for the cleaned corpus."""
+        return self._code_lookup
 
     # Pylint does not understand Pydantic's model_post_init signature here.
     def model_post_init(  # pylint: disable=arguments-differ
@@ -82,22 +88,25 @@ class CleanCorpus(BaseModel):
     def _populate_indexes(self) -> "CleanCorpus":
         """Rebuild lookup tables from the current cleaned rows."""
         self._display_text_value_counts = {}
-        for _, display in self.rows:
+        self._code_lookup = {}
+        for _, display, code in self.rows:
             self._display_text_value_counts[display] = (
                 self._display_text_value_counts.get(display, 0) + 1
             )
+            if display not in self._code_lookup:
+                self._code_lookup[display] = code
         self.size = len(self.rows)
         return self
 
     @classmethod
     def from_persisted_rows(
         cls,
-        rows: Iterable[PersistedCorpusRow | tuple[str, str]],
+        rows: Iterable[PersistedCorpusRow | tuple[str, str, str]],
     ) -> "CleanCorpus":
         """Restore a cleaned corpus from persisted search and display text pairs.
 
         Args:
-            rows: Persisted ``(search_text, display_text)`` pairs or
+            rows: Persisted ``(search_text, display_text, code)`` sets or
                 ``PersistedCorpusRow`` objects.
 
         Returns:
@@ -114,23 +123,23 @@ class CleanCorpus(BaseModel):
 
     @staticmethod
     def _coerce_persisted_row(
-        row: PersistedCorpusRow | tuple[str, str],
-    ) -> tuple[str, str]:
+        row: PersistedCorpusRow | tuple[str, str, str],
+    ) -> tuple[str, str, str]:
         """Convert persisted row data into the internal tuple format."""
         if isinstance(row, PersistedCorpusRow):
-            return (row.search_text, row.display_text)
-        search_text, display_text = row
-        return (str(search_text), str(display_text))
+            return (row.search_text, row.display_text, "")
+        search_text, display_text, code = row
+        return (str(search_text), str(display_text), str(code))
 
     @staticmethod
     def _clean_corpus(
-        corpus: Iterable[str] | Iterable[tuple[object, object]],
-    ) -> list[tuple[str, str]]:
+        corpus: Iterable[str] | Iterable[tuple[object, object, object]],
+    ) -> list[tuple[str, str, str]]:
         if not isinstance(corpus, Iterable):
             raise TypeError(
-                "corpus must be an iterable of strings or (string, original) tuples"
+                "corpus must be an iterable of strings or (search_text, display_text, code) tuples"
             )
-        cleaned: list[tuple[str, str]] = []
+        cleaned: list[tuple[str, str, str]] = []
         for item in corpus:
             item_tuple = item if isinstance(item, tuple) else (item, item)
             text = _normalise(item_tuple[0])
@@ -147,7 +156,14 @@ class CleanCorpus(BaseModel):
                     stacklevel=2,
                 )
                 display = str(item_tuple[0]).strip()
-            cleaned.append((text, display))
+            code = str(item_tuple[2]).strip()
+            if not code:
+                warnings.warn(
+                    f"Skipping empty or invalid corpus item: {item!r}",
+                    stacklevel=2,
+                )
+                continue
+            cleaned.append((text, display, code))
         if not cleaned:
             raise ValueError("corpus is empty after filtering")
         return cleaned
@@ -271,12 +287,13 @@ class SaytConfiguration(BaseModel):
 
 
 class Suggestion(BaseModel):
-    """Represent a SAYT match with its display text and combined score."""
+    """Represent a SAYT match with its display text, code, and combined score."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     display_text: str
     score: float
+    metadata: dict[str, str] = Field(default_factory=dict)
 
 
 def take_with_ties(
