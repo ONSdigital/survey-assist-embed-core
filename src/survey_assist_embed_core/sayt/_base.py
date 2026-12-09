@@ -59,6 +59,7 @@ class BaseCorpusBound:  # pylint: disable=too-few-public-methods
         *,
         search_text_col: str = "title",
         display_text_col: str | None = None,
+        code_col: str = "code",
         retrievers: Sequence[RetrieverSpec] | None = None,
         min_chars: int = 4,
         max_suggestions: int = 10,
@@ -70,6 +71,7 @@ class BaseCorpusBound:  # pylint: disable=too-few-public-methods
             file_path,
             search_text_col=search_text_col,
             display_text_col=display_text_col,
+            code_col=code_col,
         )
         return cls(
             corpus_rows,
