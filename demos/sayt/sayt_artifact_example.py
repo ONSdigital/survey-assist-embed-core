@@ -66,6 +66,7 @@ artifact_path = SAYTBuilder(
     min_chars=3,
     max_suggestions=5,
     include_tied_suggestions=False,
+    nec_suggestions_score_scale=0.9,
     weights=weights,
 ).build_artifact(artifact_dir, overwrite=True)
 
@@ -88,6 +89,7 @@ live_suggester = SAYTSuggester(
     min_chars=3,
     max_suggestions=5,
     include_tied_suggestions=False,
+    nec_suggestions_score_scale=0.9,
     weights=weights,
 )
 loaded_suggester = SAYTSuggester.from_artifact(artifact_path)

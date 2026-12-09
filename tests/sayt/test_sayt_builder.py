@@ -106,6 +106,7 @@ def test_builder_from_csv_loads_columns_and_persists_artifact(tmp_path, small_co
         min_chars=3,
         max_suggestions=5,
         include_tied_suggestions=True,
+        nec_suggestions_score_scale=0.9,
     ).build_artifact(tmp_path / "artifact")
 
     manifest = json.loads((artifact_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -113,6 +114,7 @@ def test_builder_from_csv_loads_columns_and_persists_artifact(tmp_path, small_co
     assert manifest["min_chars"] == 3
     assert manifest["max_suggestions"] == 5
     assert manifest["include_tied_suggestions"] is True
+    assert manifest["nec_suggestions_score_scale"] == pytest.approx(0.9)
     assert manifest["corpus_size"] == len(small_corpus)
 
 
@@ -126,6 +128,7 @@ def test_builder_writes_manifest_and_corpus(tmp_path, small_corpus):
         min_chars=3,
         max_suggestions=5,
         include_tied_suggestions=True,
+        nec_suggestions_score_scale=0.9,
         weights=WeightSpecs(specs=[PrefixWeightSpec()]),
     ).build_artifact(artifact_dir)
 
@@ -140,6 +143,7 @@ def test_builder_writes_manifest_and_corpus(tmp_path, small_corpus):
         "min_chars": 3,
         "max_suggestions": 5,
         "include_tied_suggestions": True,
+        "nec_suggestions_score_scale": pytest.approx(0.9),
         "corpus_file": "corpus.csv",
         "corpus_size": len(small_corpus),
         "retrievers": [
@@ -166,6 +170,7 @@ def test_builder_persists_default_min_chars_and_weights(tmp_path, small_corpus):
     manifest = json.loads((artifact_dir / "manifest.json").read_text(encoding="utf-8"))
 
     assert manifest["min_chars"] == 3
+    assert manifest["nec_suggestions_score_scale"] == pytest.approx(0.8)
     assert manifest["weight_specs"] == [
         {"retriever_name": "prefix", "weights": {"3": 5.0, "6": 4.0}},
         {"retriever_name": "ngram", "weights": {"3": 4.0, "6": 3.0}},

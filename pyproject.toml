@@ -1,6 +1,6 @@
 [project]
 name = "survey-assist-embed-core"
-version = "0.3.1"
+version = "0.3.2"
 description = ""
 authors = [{ name = "Steve Gibbard", email = "steve.gibbard@ons.gov.uk" }]
 readme = "README.md"
@@ -16,7 +16,7 @@ dependencies = [
     "rapidfuzz (>=3.10.0,<4.0.0)",
     "scipy (>=1.18.0,<2.0.0)",
     "scikit-learn (>=1.9.0,<2.0.0)",
-    "survey-assist-utils @ git+https://github.com/ONSdigital/survey-assist-utils.git@v0.0.9",
+    "survey-assist-utils @ git+https://github.com/ONSdigital/survey-assist-utils.git@v0.0.11",
 ]
 
 
