@@ -23,6 +23,30 @@ from survey_assist_embed_core.sayt.weight_specs import (
 )
 
 
+@pytest.fixture(name="artifact_manifest_path")
+def fixture_artifact_manifest_path(tmp_path):
+    """Write an otherwise valid manifest with non-default runtime settings."""
+    path = tmp_path / "manifest.json"
+    path.write_text(
+        json.dumps(
+            {
+                "artifact_type": "sayt",
+                "artifact_version": 2,
+                "min_chars": 3,
+                "max_suggestions": 5,
+                "include_tied_suggestions": False,
+                "nec_suggestions_score_scale": 0.5,
+                "corpus_file": "corpus.csv",
+                "corpus_size": 1,
+                "retrievers": [{"type": "prefix", "path": None, "config": {}}],
+                "weight_specs": [{"retriever_name": "prefix", "weights": 1.0}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
 def test_prepare_artifact_dir_handles_existing_paths(tmp_path):
     """Reject accidental reuse, then replace existing directories or files."""
     artifact_dir = tmp_path / "artifact"
@@ -108,6 +132,96 @@ def test_read_artifact_inputs_validate_missing_and_malformed_state(tmp_path):
         ValueError, match="Malformed artifact manifest: missing max_suggestions"
     ):
         storage.read_artifact_manifest(artifact_dir=tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "exc_type", "message"),
+    [
+        (
+            "include_tied_suggestions",
+            None,
+            TypeError,
+            "include_tied_suggestions must be a boolean",
+        ),
+        (
+            "include_tied_suggestions",
+            0,
+            TypeError,
+            "include_tied_suggestions must be a boolean",
+        ),
+        (
+            "include_tied_suggestions",
+            1,
+            TypeError,
+            "include_tied_suggestions must be a boolean",
+        ),
+        (
+            "include_tied_suggestions",
+            "false",
+            TypeError,
+            "include_tied_suggestions must be a boolean",
+        ),
+        (
+            "nec_suggestions_score_scale",
+            None,
+            TypeError,
+            "nec_suggestions_score_scale must be a number",
+        ),
+        (
+            "nec_suggestions_score_scale",
+            "0.5",
+            TypeError,
+            "nec_suggestions_score_scale must be a number",
+        ),
+        (
+            "nec_suggestions_score_scale",
+            -0.1,
+            ValueError,
+            "nec_suggestions_score_scale must be between 0 and 1",
+        ),
+        (
+            "nec_suggestions_score_scale",
+            1.1,
+            ValueError,
+            "nec_suggestions_score_scale must be between 0 and 1",
+        ),
+    ],
+)
+def test_read_artifact_manifest_rejects_invalid_runtime_settings(
+    artifact_manifest_path, setting, value, exc_type, message
+):
+    """Validate persisted settings rather than coercing or ignoring invalid values."""
+    payload = json.loads(artifact_manifest_path.read_text(encoding="utf-8"))
+    payload[setting] = value
+    artifact_manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(exc_type, match=message):
+        storage.read_artifact_manifest(artifact_dir=artifact_manifest_path.parent)
+
+
+@pytest.mark.parametrize(
+    ("missing_settings", "expected_ties", "expected_scale"),
+    [
+        (("include_tied_suggestions",), True, 0.5),
+        (("nec_suggestions_score_scale",), False, 1.0),
+        (("include_tied_suggestions", "nec_suggestions_score_scale"), True, 1.0),
+    ],
+)
+def test_read_artifact_manifest_defaults_missing_runtime_settings(
+    artifact_manifest_path, missing_settings, expected_ties, expected_scale
+):
+    """Default omitted legacy settings without replacing settings still present."""
+    payload = json.loads(artifact_manifest_path.read_text(encoding="utf-8"))
+    for setting in missing_settings:
+        del payload[setting]
+    artifact_manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    manifest = storage.read_artifact_manifest(
+        artifact_dir=artifact_manifest_path.parent
+    )
+
+    assert manifest.include_tied_suggestions is expected_ties
+    assert manifest.nec_suggestions_score_scale == pytest.approx(expected_scale)
 
 
 def test_storage_helper_validation_errors():
