@@ -67,6 +67,7 @@ class SaytArtifactManifest:  # pylint: disable=too-many-instance-attributes
     metadata_columns: tuple[str, ...] = ()
 
 
+# pylint: disable=too-many-locals
 def load_corpus_from_csv(
     file_path: str | os.PathLike[str],
     *,
