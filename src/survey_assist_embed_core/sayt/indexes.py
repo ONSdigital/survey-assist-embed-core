@@ -160,11 +160,11 @@ class DenseVectorIndex:
         csv_file = Path(csv_path)
         csv_file.parent.mkdir(parents=True, exist_ok=True)
         with open(csv_file, "w", newline="", encoding="utf-8") as csvfile:
-            writer = csv.DictWriter(csvfile, fieldnames=["code", "label", "text"])
+            writer = csv.DictWriter(csvfile, fieldnames=["label", "text"])
             writer.writeheader()
             writer.writerows(
-                {"code": code, "label": display_text, "text": search_text}
-                for search_text, display_text, code in corpus.rows
+                {"label": display_text, "text": search_text}
+                for search_text, display_text in corpus.rows
             )
 
     def query(self, q_norm: str, num_suggestions: int) -> list[Suggestion]:
@@ -206,9 +206,6 @@ class DenseVectorIndex:
                 Suggestion(
                     display_text=label,
                     score=score,
-                    metadata={
-                        "code": self._corpus.code_lookup.get(label, ""),
-                    },
                 )
                 for label, score in zip(labels, scores, strict=True)
                 if score > 0
@@ -282,7 +279,7 @@ def build_ngram_index(
     return DenseVectorIndex.from_corpus(
         corpus=corpus,
         vectoriser=_CharNgramVectoriser(
-            [search for search, _, _ in corpus.rows],
+            [search for search, _ in corpus.rows],
             n=n,
             max_df=max_df,
         ),
@@ -303,7 +300,7 @@ def load_ngram_index(
         corpus=corpus,
         folder_path=folder_path,
         vectoriser=_CharNgramVectoriser(
-            [search for search, _, _ in corpus.rows],
+            [search for search, _ in corpus.rows],
             n=n,
             max_df=max_df,
         ),

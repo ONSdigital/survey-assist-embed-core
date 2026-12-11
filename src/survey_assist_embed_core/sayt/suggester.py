@@ -112,8 +112,9 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
 
     def __init__(  # noqa: PLR0913 pylint: disable = R0913
         self,
-        corpus: Iterable[tuple[object, object, object]] | Iterable[str],
+        corpus: Iterable[tuple[object, object]] | Iterable[str],
         *,
+        metadata_lookup: dict[str, dict[str, str]] | None = None,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
         min_chars: int = SaytGlobalSettings().min_chars,
@@ -141,9 +142,11 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
                 A scale of 0.0 removes NEC suggestions. A scale of 1.0 leaves
                 NEC scores unchanged. Values in (0, 1.0) de-emphasize NEC
                 entries in ranking. Defaults to 0.8.
+            metadata_lookup: Optional dictionary mapping display text to metadata.
         """
         super().__init__(
             corpus,
+            metadata_lookup=metadata_lookup,
             retrievers=retrievers,
             weights=weights,
             min_chars=min_chars,
@@ -216,6 +219,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
         persisted_rows = read_artifact_corpus(
             artifact_dir=artifact_path,
             corpus_file=manifest.corpus_file,
+            metadata_columns=manifest.metadata_columns,
         )
         corpus = CleanCorpus.from_persisted_rows(persisted_rows)
         if corpus.size != manifest.corpus_size:
@@ -316,9 +320,7 @@ class SAYTSuggester(BaseCorpusBound):  # pylint: disable=too-many-instance-attri
             Suggestion(
                 display_text=k,
                 score=v,
-                metadata={
-                    "code": self._corpus.code_lookup.get(k, ""),
-                },
+                metadata=self._corpus.metadata_lookup.get(k, {}).copy(),
             )
             for k, v in combined_scores.items()
         ]
