@@ -4,10 +4,12 @@ import csv
 import json
 import os
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 
 import pandas as pd
+from pydantic import TypeAdapter
 
 from survey_assist_embed_core.adapters.storage import resolve_local_path
 from survey_assist_embed_core.sayt.core import (
@@ -38,7 +40,7 @@ SAYT_ARTIFACT_TYPE = "sayt"
 SAYT_ARTIFACT_VERSION = 2
 MANIFEST_FILE_NAME = "manifest.json"
 CORPUS_FILE_NAME = "corpus.csv"
-_ARTIFACT_CORPUS_FIELDS = ["search_text", "display_text", "code"]
+_ARTIFACT_CORPUS_FIELDS = ["search_text", "display_text"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +63,7 @@ class SaytArtifactManifest:  # pylint: disable=too-many-instance-attributes
     corpus_size: int
     retrievers: tuple[StoredRetrieverSpec, ...]
     weight_specs: WeightSpecs
+    metadata_columns: tuple[str, ...] = ()
 
 
 def load_corpus_from_csv(
@@ -68,9 +71,9 @@ def load_corpus_from_csv(
     *,
     search_text_col: str = "title",
     display_text_col: str | None = None,
-    code_col: str = "code",
-) -> list[tuple[object, object, object]]:
-    """Load raw corpus tuples from a CSV file.
+    metadata_cols: Sequence[str] | None = None,
+) -> tuple[list[tuple[object, object]], dict[str, dict[str, str]]]:
+    """Load search/display pairs and optional metadata from a CSV.
 
     Args:
         file_path: Local path or ``gs://`` URI for the CSV file containing
@@ -78,27 +81,49 @@ def load_corpus_from_csv(
         search_text_col: Column containing the searchable text.
         display_text_col: Optional column containing display text. When
             omitted, the search column is reused for display values.
-        code_col: Column containing the code value.
+        metadata_cols: Optional columns to include in suggestion metadata.
+
 
     Returns:
-        Raw ``(search_text, display_text, code)`` tuples suitable for ``CleanCorpus``.
+        Raw search/display pairs and metadata keyed by cleaned display text.
 
     Raises:
-        ValueError: If the requested search, code or display column is missing.
+        ValueError: If the requested search or display column is missing.
     """
     with resolve_local_path(str(file_path)) as local_file:
-        df = pd.read_csv(local_file)
-    if search_text_col not in df.columns:
-        raise ValueError(f"Column '{search_text_col}' not found in CSV")
+        df = pd.read_csv(
+            local_file,
+            dtype=str,
+            keep_default_na=False,
+        )
+
     if display_text_col is None:
         display_text_col = search_text_col
-    if display_text_col not in df.columns:
-        raise ValueError(f"Column '{display_text_col}' not found in CSV")
-    if code_col not in df.columns:
-        raise ValueError(f"Column '{code_col}' not found in CSV")
-    return list(
-        zip(df[search_text_col], df[display_text_col], df[code_col], strict=False)
+
+    metadata_columns = [] if metadata_cols is None else list(metadata_cols)
+    for column in [search_text_col, display_text_col, *metadata_columns]:
+        if column not in df.columns:
+            raise ValueError(f"Column '{column}' not found in CSV")
+
+    rows: list[tuple[object, object]] = list(
+        zip(
+            df[search_text_col].tolist(),
+            df[display_text_col].tolist(),
+            strict=True,
+        )
     )
+
+    metadata_lookup: dict[str, dict[str, str]] = {}
+
+    if metadata_columns:
+        for index, (search_text, display_text) in enumerate(rows):
+            display = str(display_text).strip() or str(search_text).strip()
+            metadata = {
+                column: str(df[column].iat[index]) for column in metadata_columns
+            }
+            metadata_lookup.setdefault(display, metadata)
+
+    return rows, metadata_lookup
 
 
 def prepare_artifact_dir(
@@ -119,19 +144,26 @@ def prepare_artifact_dir(
     return path
 
 
-def write_artifact_corpus(corpus: CleanCorpus, *, artifact_dir: str | Path) -> Path:
-    """Persist cleaned SAYT rows as the artifact corpus source of truth."""
+def write_artifact_corpus(
+    corpus: CleanCorpus,
+    *,
+    artifact_dir: str | Path,
+    metadata_columns: Sequence[str],
+) -> Path:
+    """Persist cleaned SAYT rows and their metadata columns as the artifact corpus source of truth."""
     output_path = Path(artifact_dir) / CORPUS_FILE_NAME
+    fieldnames = [*_ARTIFACT_CORPUS_FIELDS, *metadata_columns]
+
     with open(output_path, "w", newline="", encoding="utf-8") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=_ARTIFACT_CORPUS_FIELDS)
+        writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(
             {
                 "search_text": search_text,
                 "display_text": display_text,
-                "code": code,
+                **corpus.metadata_lookup.get(display_text, {}),
             }
-            for search_text, display_text, code in corpus.rows
+            for search_text, display_text in corpus.rows
         )
     return output_path
 
@@ -140,6 +172,7 @@ def read_artifact_corpus(
     *,
     artifact_dir: str | Path,
     corpus_file: str = CORPUS_FILE_NAME,
+    metadata_columns: Sequence[str] = (),
 ) -> list[PersistedCorpusRow]:
     """Read persisted corpus rows from a SAYT artifact."""
     corpus_path = Path(artifact_dir) / corpus_file
@@ -148,14 +181,29 @@ def read_artifact_corpus(
 
     with open(corpus_path, encoding="utf-8") as csv_file:
         reader = csv.DictReader(csv_file)
-        return [
-            PersistedCorpusRow(
-                search_text=row["search_text"],
-                display_text=row["display_text"],
-                code=row["code"],
+        required_columns = [*_ARTIFACT_CORPUS_FIELDS, *metadata_columns]
+        missing = set(required_columns) - set(reader.fieldnames or [])
+        if missing:
+            raise ValueError(f"Artifact corpus is missing columns: {sorted(missing)}")
+
+        persisted_rows = []
+        for row in reader:
+            if any(row[column] is None for column in required_columns):
+                raise ValueError("Artifact corpus contains a row with missing cells")
+
+            metadata = TypeAdapter(dict[str, str]).validate_python(
+                {column: row[column] for column in metadata_columns},
+                strict=True,
             )
-            for row in reader
-        ]
+            persisted_rows.append(
+                PersistedCorpusRow(
+                    search_text=row["search_text"],
+                    display_text=row["display_text"],
+                    metadata=metadata,
+                )
+            )
+
+        return persisted_rows
 
 
 def build_artifact_manifest(  # noqa: PLR0913 pylint: disable = R0913
@@ -169,6 +217,21 @@ def build_artifact_manifest(  # noqa: PLR0913 pylint: disable = R0913
     weight_specs: WeightSpecs,
 ) -> SaytArtifactManifest:
     """Build the structured manifest payload for a SAYT artifact."""
+    metadata_columns = sorted(
+        {
+            key
+            for _, display_text in corpus.rows
+            for key in corpus.metadata_lookup.get(display_text, {})
+        }
+    )
+
+    reserved = set(_ARTIFACT_CORPUS_FIELDS)
+    if any(not columnName or columnName in reserved for columnName in metadata_columns):
+        raise ValueError(
+            "Metadata columns must be non-empty and must not use "
+            "'search_text' or 'display_text'"
+        )
+
     return SaytArtifactManifest(
         min_chars=min_chars,
         max_suggestions=max_suggestions,
@@ -181,6 +244,7 @@ def build_artifact_manifest(  # noqa: PLR0913 pylint: disable = R0913
         ),
         weight_specs=weight_specs,
         nec_suggestions_score_scale=nec_suggestions_score_scale,
+        metadata_columns=tuple(metadata_columns),
     )
 
 
@@ -199,18 +263,29 @@ def write_artifact_manifest(
 
 
 def read_artifact_manifest(*, artifact_dir: str | Path) -> SaytArtifactManifest:
-    """Read and validate a SAYT artifact manifest."""
+    """Read a SAYT manifest, defaulting legacy metadata columns to empty."""
     manifest_path = Path(artifact_dir) / MANIFEST_FILE_NAME
     if not manifest_path.exists():
         raise FileNotFoundError(f"Artifact manifest not found: {manifest_path}")
 
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+
     if payload.get("artifact_type") != SAYT_ARTIFACT_TYPE:
         raise ValueError("Unsupported artifact type")
     if payload.get("artifact_version") != SAYT_ARTIFACT_VERSION:
         raise ValueError("Unsupported artifact version")
 
     try:
+        metadata_columns = TypeAdapter(list[str]).validate_python(
+            payload.get("metadata_columns", []),
+            strict=True,
+        )
+        if len(metadata_columns) != len(set(metadata_columns)) or any(
+            not column or column in _ARTIFACT_CORPUS_FIELDS
+            for column in metadata_columns
+        ):
+            raise ValueError("Invalid metadata columns in artifact manifest")
+
         return SaytArtifactManifest(
             min_chars=validate_min_chars(payload["min_chars"]),
             max_suggestions=validate_max_suggestions(payload["max_suggestions"]),
@@ -226,6 +301,7 @@ def read_artifact_manifest(*, artifact_dir: str | Path) -> SaytArtifactManifest:
                 _deserialise_stored_retriever(item) for item in payload["retrievers"]
             ),
             weight_specs=_deserialise_weight_specs(payload["weight_specs"]),
+            metadata_columns=tuple(metadata_columns),
         )
     except KeyError as exc:
         raise ValueError(f"Malformed artifact manifest: missing {exc.args[0]}") from exc
@@ -321,6 +397,7 @@ def _serialise_manifest(manifest: SaytArtifactManifest) -> dict[str, object]:
             for stored_retriever in manifest.retrievers
         ],
         "weight_specs": _serialise_weight_specs(manifest.weight_specs),
+        "metadata_columns": list(manifest.metadata_columns),
     }
 
 

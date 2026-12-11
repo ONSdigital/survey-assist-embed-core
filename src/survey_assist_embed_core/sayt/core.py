@@ -5,11 +5,18 @@
 import re
 import warnings
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    TypeAdapter,
+    model_validator,
+)
 
 _WS_RE = re.compile(r"\s+")
 _NON_ALNUM_SPACE_RE = re.compile(r"[^a-z ]+")
@@ -30,21 +37,21 @@ class PersistedCorpusRow:
 
     search_text: str
     display_text: str
-    code: str
+    metadata: dict[str, str] = field(default_factory=dict)
 
 
 class CleanCorpus(BaseModel):
     """Store cleaned and sorted SAYT rows and their derived lookup tables.
 
-    Instances are created from raw strings or ``(search_text, display_text, code)``
+    Instances are created from raw strings or ``(search_text, display_text)``
     sets and expose display-level duplication counts used for ranking.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
-    rows: list[tuple[str, str, str]] = Field(default_factory=list)
+    rows: list[tuple[str, str]] = Field(default_factory=list)
     size: int = 0
     _display_text_value_counts: dict[str, int] = PrivateAttr(default_factory=dict)
-    _code_lookup: dict[str, str] = PrivateAttr(default_factory=dict)
+    _metadata_lookup: dict[str, dict[str, str]] = PrivateAttr(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -59,7 +66,7 @@ class CleanCorpus(BaseModel):
 
         return {
             "rows": cls._clean_corpus(
-                cast(Iterable[str] | Iterable[tuple[object, object, object]], data)
+                cast(Iterable[str] | Iterable[tuple[object, object]], data)
             )
         }
 
@@ -69,9 +76,9 @@ class CleanCorpus(BaseModel):
         return self._display_text_value_counts
 
     @property
-    def code_lookup(self) -> dict[str, str]:
-        """Return per-display-text code for the cleaned corpus."""
-        return self._code_lookup
+    def metadata_lookup(self) -> dict[str, dict[str, str]]:
+        """Return metadata lookup for the cleaned corpus."""
+        return self._metadata_lookup
 
     # Pylint does not understand Pydantic's model_post_init signature here.
     def model_post_init(  # pylint: disable=arguments-differ
@@ -88,25 +95,45 @@ class CleanCorpus(BaseModel):
     def _populate_indexes(self) -> "CleanCorpus":
         """Rebuild lookup tables from the current cleaned rows."""
         self._display_text_value_counts = {}
-        self._code_lookup = {}
-        for _, display, code in self.rows:
+        for _, display in self.rows:
             self._display_text_value_counts[display] = (
                 self._display_text_value_counts.get(display, 0) + 1
             )
-            if display not in self._code_lookup:
-                self._code_lookup[display] = code
         self.size = len(self.rows)
         return self
 
     @classmethod
+    def from_corpus(
+        cls,
+        rows: Iterable[str] | Iterable[tuple[object, object]],
+        *,
+        metadata_lookup: dict[str, dict[str, str]] | None = None,
+    ) -> "CleanCorpus":
+        """Clean corpus rows and attach optional metadata by display text."""
+        corpus = cls.model_validate(rows)
+
+        if metadata_lookup is not None:
+            adapter = TypeAdapter(dict[str, dict[str, str]])
+            validated_metadata = adapter.validate_python(
+                metadata_lookup,
+                strict=True,
+            )
+            corpus._metadata_lookup = {
+                display: metadata.copy()
+                for display, metadata in validated_metadata.items()
+            }
+
+        return corpus
+
+    @classmethod
     def from_persisted_rows(
         cls,
-        rows: Iterable[PersistedCorpusRow | tuple[str, str, str]],
+        rows: Iterable[PersistedCorpusRow | tuple[str, str]],
     ) -> "CleanCorpus":
         """Restore a cleaned corpus from persisted search and display text pairs.
 
         Args:
-            rows: Persisted ``(search_text, display_text, code)`` sets or
+            rows: Persisted ``(search_text, display_text)`` sets or
                 ``PersistedCorpusRow`` objects.
 
         Returns:
@@ -119,29 +146,41 @@ class CleanCorpus(BaseModel):
         if not restored_rows:
             raise ValueError("corpus is empty after filtering")
 
-        return cls.model_construct(rows=restored_rows)
+        corpus = cls.model_construct(
+            rows=[
+                (search_text, display_text)
+                for search_text, display_text, _ in restored_rows
+            ]
+        )
+
+        for _, display_text, metadata in restored_rows:
+            corpus._metadata_lookup.setdefault(display_text, metadata.copy())
+
+        return corpus
 
     @staticmethod
     def _coerce_persisted_row(
-        row: PersistedCorpusRow | tuple[str, str, str],
-    ) -> tuple[str, str, str]:
-        """Convert persisted row data into the internal tuple format."""
+        row: PersistedCorpusRow | tuple[str, str],
+    ) -> tuple[str, str, dict[str, str]]:
+        """Separate persisted text and metadata. Convert persisted row data into the internal tuple format."""
         if isinstance(row, PersistedCorpusRow):
-            return (row.search_text, row.display_text, row.code)
-        search_text, display_text, code = row
-        return (str(search_text), str(display_text), str(code))
+            return (row.search_text, row.display_text, row.metadata.copy())
+        search_text, display_text = row
+        return (str(search_text), str(display_text), {})
 
     @staticmethod
     def _clean_corpus(
-        corpus: Iterable[str] | Iterable[tuple[object, object, object]],
-    ) -> list[tuple[str, str, str]]:
+        corpus: Iterable[str] | Iterable[tuple[object, object]],
+    ) -> list[tuple[str, str]]:
         if not isinstance(corpus, Iterable):
             raise TypeError(
-                "corpus must be an iterable of strings or (search_text, display_text, code) tuples"
+                "corpus must be an iterable of strings or "
+                "(search_text, display_text) tuples"
             )
-        cleaned: list[tuple[str, str, str]] = []
+
+        cleaned: list[tuple[str, str]] = []
         for item in corpus:
-            item_tuple = item if isinstance(item, tuple) else (item, item, "")
+            item_tuple = item if isinstance(item, tuple) else (item, item)
             text = _normalise(item_tuple[0])
             if not text or text == "-9":
                 warnings.warn(
@@ -149,21 +188,18 @@ class CleanCorpus(BaseModel):
                     stacklevel=2,
                 )
                 continue
+
             display = str(item_tuple[1]).strip()
             if pd.isna(item_tuple[1]) or not display:
                 warnings.warn(
-                    f"Empty display value for item: {item!r}, using search text as display",
+                    f"Empty display value for item: {item!r}, "
+                    "using search text as display",
                     stacklevel=2,
                 )
                 display = str(item_tuple[0]).strip()
-            code = str(item_tuple[2]).strip()
-            if not code:
-                warnings.warn(
-                    f"Skipping empty or invalid corpus item: {item!r}",
-                    stacklevel=2,
-                )
-                continue
-            cleaned.append((text, display, code))
+
+            cleaned.append((text, display))
+
         if not cleaned:
             raise ValueError("corpus is empty after filtering")
         return cleaned
@@ -411,7 +447,11 @@ def apply_nec_suggestions_score_scale(
     for s in suggestions:
         if is_nec_text(s.display_text):
             scaled_suggestions.append(
-                Suggestion(display_text=s.display_text, score=s.score * scale)
+                Suggestion(
+                    display_text=s.display_text,
+                    score=s.score * scale,
+                    metadata=s.metadata,
+                )
             )
         else:
             scaled_suggestions.append(s)
