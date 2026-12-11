@@ -15,6 +15,7 @@ from survey_assist_embed_core.adapters.storage import resolve_local_path
 from survey_assist_embed_core.sayt.core import (
     CleanCorpus,
     PersistedCorpusRow,
+    _normalise,
     validate_include_tied_suggestions,
     validate_max_suggestions,
     validate_min_chars,
@@ -117,6 +118,9 @@ def load_corpus_from_csv(
 
     if metadata_columns:
         for index, (search_text, display_text) in enumerate(rows):
+            text = _normalise(search_text)
+            if not text:
+                continue
             display = str(display_text).strip() or str(search_text).strip()
             metadata = {
                 column: str(df[column].iat[index]) for column in metadata_columns
@@ -150,7 +154,9 @@ def write_artifact_corpus(
     artifact_dir: str | Path,
     metadata_columns: Sequence[str],
 ) -> Path:
-    """Persist cleaned SAYT rows and their metadata columns as the artifact corpus source of truth."""
+    """Persist cleaned SAYT rows and their
+    metadata columns as the artifact corpus source of truth.
+    """
     output_path = Path(artifact_dir) / CORPUS_FILE_NAME
     fieldnames = [*_ARTIFACT_CORPUS_FIELDS, *metadata_columns]
 
