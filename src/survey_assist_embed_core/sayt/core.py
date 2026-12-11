@@ -102,6 +102,21 @@ class CleanCorpus(BaseModel):
         self.size = len(self.rows)
         return self
 
+    def attach_metadata(
+        self, metadata_lookup: dict[str, dict[str, str]]
+    ) -> "CleanCorpus":
+        """Validate and replace the metadata lookup by display text."""
+        adapter = TypeAdapter(dict[str, dict[str, str]])
+        validated_metadata = adapter.validate_python(
+            metadata_lookup,
+            strict=True,
+        )
+
+        self._metadata_lookup = {
+            display: metadata.copy() for display, metadata in validated_metadata.items()
+        }
+        return self
+
     @classmethod
     def from_corpus(
         cls,
@@ -113,15 +128,7 @@ class CleanCorpus(BaseModel):
         corpus = cls.model_validate(rows)
 
         if metadata_lookup is not None:
-            adapter = TypeAdapter(dict[str, dict[str, str]])
-            validated_metadata = adapter.validate_python(
-                metadata_lookup,
-                strict=True,
-            )
-            corpus._metadata_lookup = {
-                display: metadata.copy()
-                for display, metadata in validated_metadata.items()
-            }
+            corpus.attach_metadata(metadata_lookup)
 
         return corpus
 
@@ -162,7 +169,9 @@ class CleanCorpus(BaseModel):
     def _coerce_persisted_row(
         row: PersistedCorpusRow | tuple[str, str],
     ) -> tuple[str, str, dict[str, str]]:
-        """Separate persisted text and metadata. Convert persisted row data into the internal tuple format."""
+        """Separate persisted text and metadata.
+        Convert persisted row data into the internal tuple format.
+        """
         if isinstance(row, PersistedCorpusRow):
             return (row.search_text, row.display_text, row.metadata.copy())
         search_text, display_text = row
