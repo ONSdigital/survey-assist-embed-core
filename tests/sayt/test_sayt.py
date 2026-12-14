@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from survey_assist_embed_core.sayt import (
     NgramRetrieverSpec,
@@ -79,6 +80,60 @@ def test_clean_corpus_rows_are_search_display_pairs(
     assert len(corpus.rows) == len(small_corpus)
     assert all(len(row) == 2 for row in corpus.rows)
     assert corpus.metadata_lookup == small_corpus_metadata
+
+
+def test_clean_corpus_copies_supplied_metadata():
+    """Keep caller changes to metadata dictionaries out of the corpus."""
+    metadata_lookup = {"Car Wash": {"code": "15489"}}
+    corpus = CleanCorpus.from_corpus(
+        [("car wash", "Car Wash")],
+        metadata_lookup=metadata_lookup,
+    )
+
+    metadata_lookup["Car Wash"]["code"] = "changed"
+    metadata_lookup["Dog grooming"] = {"code": "12345"}
+
+    assert corpus.metadata_lookup == {"Car Wash": {"code": "15489"}}
+
+
+def test_suggestion_metadata_changes_do_not_affect_later_results(
+    small_corpus, small_corpus_metadata
+):
+    """Keep returned metadata independent of both corpus and caller data."""
+    suggester = SAYTSuggester(
+        small_corpus,
+        metadata_lookup=small_corpus_metadata,
+        retrievers=[PrefixRetrieverSpec()],
+        weights=WeightSpecs(specs=[PrefixWeightSpec()]),
+    )
+    suggestion = suggester.suggest_with_scores("dog")[0]
+    suggestion.metadata["code"] = "changed"
+    suggestion.metadata["extra"] = "new"
+
+    assert suggester.suggest_with_scores("dog")[0].metadata == {
+        "code": "12345",
+        "source": "test",
+    }
+    assert small_corpus_metadata["Dog grooming"] == {
+        "code": "12345",
+        "source": "test",
+    }
+
+
+@pytest.mark.parametrize("invalid_value", [15489, None, ["15489"]])
+def test_attach_metadata_rejects_non_string_values_without_replacing_lookup(
+    invalid_value,
+):
+    """Reject invalid metadata before modifying the previously attached lookup."""
+    corpus = CleanCorpus.from_corpus(
+        [("car wash", "Car Wash")],
+        metadata_lookup={"Car Wash": {"code": "15489"}},
+    )
+
+    with pytest.raises(ValidationError, match=r"Car Wash\.code"):
+        corpus.attach_metadata({"Car Wash": {"code": invalid_value}})
+
+    assert corpus.metadata_lookup == {"Car Wash": {"code": "15489"}}
 
 
 def test_clean_corpus_rows_are_sorted_by_search_and_display():

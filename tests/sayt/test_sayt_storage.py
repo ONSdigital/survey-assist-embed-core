@@ -107,6 +107,76 @@ def test_load_corpus_from_csv_downloads_gcs_inputs(
     assert metadata_lookup == expected_metadata
 
 
+@pytest.mark.parametrize("invalid_search", ["", "-9", "123", "!!!"])
+def test_load_corpus_from_csv_ignores_metadata_from_rejected_rows(
+    tmp_path, invalid_search
+):
+    """Do not let rejected search text claim metadata for a valid display."""
+    csv_path = tmp_path / "source.csv"
+    csv_path.write_text(
+        "title,display,code\n"
+        f"{invalid_search},Agriculture,WRONG\n"
+        "agriculture,Agriculture,01100\n",
+        encoding="utf-8",
+    )
+
+    rows, metadata_lookup = storage.load_corpus_from_csv(
+        csv_path,
+        display_text_col="display",
+        metadata_cols=["code"],
+    )
+    with pytest.warns(UserWarning, match="Skipping empty or invalid corpus item"):
+        corpus = CleanCorpus.from_corpus(rows, metadata_lookup=metadata_lookup)
+
+    assert corpus.rows == [("agriculture", "Agriculture")]
+    assert corpus.metadata_lookup == {"Agriculture": {"code": "01100"}}
+
+
+@pytest.mark.parametrize("empty_display", ["", "   "])
+def test_load_corpus_from_csv_preserves_metadata_with_blank_cells(
+    tmp_path, empty_display
+):
+    """Match display fallback keys and preserve blank metadata as strings."""
+    csv_path = tmp_path / "source.csv"
+    csv_path.write_text(
+        f"title,display,code\nagriculture,{empty_display},01100\nfarming,Farming,\n",
+        encoding="utf-8",
+    )
+
+    rows, metadata_lookup = storage.load_corpus_from_csv(
+        csv_path,
+        display_text_col="display",
+        metadata_cols=["code"],
+    )
+    with pytest.warns(UserWarning, match="using search text as display"):
+        corpus = CleanCorpus.from_corpus(rows, metadata_lookup=metadata_lookup)
+
+    assert corpus.rows == [
+        ("agriculture", "agriculture"),
+        ("farming", "Farming"),
+    ]
+    assert corpus.metadata_lookup == {
+        "agriculture": {"code": "01100"},
+        "Farming": {"code": ""},
+    }
+
+
+def test_load_corpus_from_csv_rejects_missing_metadata_column(tmp_path):
+    """Report a missing requested column even when other metadata exists."""
+    csv_path = tmp_path / "source.csv"
+    csv_path.write_text(
+        "title,display,source\ndog,Dog,test\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Column 'code' not found in CSV"):
+        storage.load_corpus_from_csv(
+            csv_path,
+            display_text_col="display",
+            metadata_cols=["source", "code"],
+        )
+
+
 def test_read_artifact_inputs_validate_missing_and_malformed_state(tmp_path):
     """Raise clear errors for missing files and malformed manifest payloads."""
     with pytest.raises(FileNotFoundError, match="Artifact corpus file not found"):
