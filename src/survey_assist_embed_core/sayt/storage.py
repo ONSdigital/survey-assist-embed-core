@@ -117,6 +117,9 @@ def load_corpus_from_csv(
 
     metadata_lookup: dict[str, dict[str, str]] = {}
 
+    # Build metadata lookup for each display text.
+    # If there are two or more items with the same display text,
+    # the first valid occurrence's metadata is used.
     if metadata_columns:
         for index, (search_text, display_text) in enumerate(rows):
             text = _normalise(search_text)
@@ -149,16 +152,36 @@ def prepare_artifact_dir(
     return path
 
 
+def _get_metadata_columns(corpus: CleanCorpus) -> tuple[str, ...]:
+    columns = sorted(
+        {
+            key
+            for _, display_text in corpus.rows
+            for key in corpus.metadata_lookup.get(display_text, {})
+        }
+    )
+
+    if any(not column or column in _ARTIFACT_CORPUS_FIELDS for column in columns):
+        raise ValueError(
+            "Metadata column names must be non-empty and must not use "
+            "'search_text' or 'display_text'"
+        )
+
+    return tuple(columns)
+
+
 def write_artifact_corpus(
     corpus: CleanCorpus,
     *,
     artifact_dir: str | Path,
-    metadata_columns: Sequence[str],
 ) -> Path:
     """Persist cleaned SAYT rows and their
     metadata columns as the artifact corpus source of truth.
     """
     output_path = Path(artifact_dir) / CORPUS_FILE_NAME
+
+    metadata_columns = _get_metadata_columns(corpus)
+
     fieldnames = [*_ARTIFACT_CORPUS_FIELDS, *metadata_columns]
 
     with open(output_path, "w", newline="", encoding="utf-8") as csv_file:
@@ -224,20 +247,7 @@ def build_artifact_manifest(  # noqa: PLR0913 pylint: disable = R0913
     weight_specs: WeightSpecs,
 ) -> SaytArtifactManifest:
     """Build the structured manifest payload for a SAYT artifact."""
-    metadata_columns = sorted(
-        {
-            key
-            for _, display_text in corpus.rows
-            for key in corpus.metadata_lookup.get(display_text, {})
-        }
-    )
-
-    reserved = set(_ARTIFACT_CORPUS_FIELDS)
-    if any(not columnName or columnName in reserved for columnName in metadata_columns):
-        raise ValueError(
-            "Metadata columns must be non-empty and must not use "
-            "'search_text' or 'display_text'"
-        )
+    metadata_columns = _get_metadata_columns(corpus)
 
     return SaytArtifactManifest(
         min_chars=min_chars,
@@ -251,7 +261,7 @@ def build_artifact_manifest(  # noqa: PLR0913 pylint: disable = R0913
         ),
         weight_specs=weight_specs,
         nec_suggestions_score_scale=nec_suggestions_score_scale,
-        metadata_columns=tuple(metadata_columns),
+        metadata_columns=metadata_columns,
     )
 
 

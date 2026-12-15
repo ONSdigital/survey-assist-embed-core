@@ -60,7 +60,6 @@ class SAYTBuilder(BaseCorpusBound):
             write_artifact_corpus(
                 self._corpus,
                 artifact_dir=staged_dir,
-                metadata_columns=manifest.metadata_columns,
             )
             for stored_retriever in manifest.retrievers:
                 build_retriever_artifact(

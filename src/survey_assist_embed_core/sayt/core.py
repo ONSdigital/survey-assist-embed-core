@@ -344,7 +344,7 @@ class SaytConfiguration(BaseModel):
 
 
 class Suggestion(BaseModel):
-    """Represent a SAYT match with its display text, code, and combined score."""
+    """Represent a SAYT match with its display text, metadata, and combined score."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
