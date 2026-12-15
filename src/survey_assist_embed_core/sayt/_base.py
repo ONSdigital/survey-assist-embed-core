@@ -37,6 +37,7 @@ class BaseCorpusBound:
         self,
         corpus: Iterable[tuple[object, object]] | Iterable[str],
         *,
+        metadata_lookup: dict[str, dict[str, str]] | None = None,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
         min_chars: int = SaytGlobalSettings().min_chars,
@@ -45,7 +46,10 @@ class BaseCorpusBound:
         nec_suggestions_score_scale: float = SaytGlobalSettings().nec_suggestions_score_scale,
     ) -> None:
         """Validate and store the shared corpus-bound SAYT configuration."""
-        self._corpus = CleanCorpus.model_validate(corpus)
+        self._corpus = CleanCorpus.from_corpus(
+            corpus,
+            metadata_lookup=metadata_lookup,
+        )
         self._min_chars = validate_min_chars(min_chars)
         self._max_suggestions = validate_max_suggestions(max_suggestions)
         self._include_tied_suggestions = validate_include_tied_suggestions(
@@ -66,6 +70,7 @@ class BaseCorpusBound:
         *,
         search_text_col: str = "title",
         display_text_col: str | None = None,
+        metadata_cols: Sequence[str] | None = None,
         retrievers: Sequence[RetrieverSpec] | None = None,
         weights: WeightSpecs | None = None,
         min_chars: int = SaytGlobalSettings().min_chars,
@@ -74,13 +79,15 @@ class BaseCorpusBound:
         nec_suggestions_score_scale: float = SaytGlobalSettings().nec_suggestions_score_scale,
     ) -> CorpusBoundT:
         """Build a corpus-bound SAYT object from CSV input."""
-        corpus_rows = load_corpus_from_csv(
+        corpus_rows, metadata_lookup = load_corpus_from_csv(
             file_path,
             search_text_col=search_text_col,
             display_text_col=display_text_col,
+            metadata_cols=metadata_cols,
         )
         return cls(
             corpus_rows,
+            metadata_lookup=metadata_lookup,
             retrievers=retrievers,
             min_chars=min_chars,
             weights=weights,

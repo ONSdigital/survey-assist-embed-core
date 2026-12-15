@@ -88,13 +88,17 @@ def test_builder_rejects_existing_artifact_without_overwrite(tmp_path, small_cor
         builder.build_artifact(artifact_dir)
 
 
-def test_builder_from_csv_loads_columns_and_persists_artifact(tmp_path, small_corpus):
-    """Build an artifact from CSV input using the configured search/display columns."""
+def test_builder_from_csv_loads_columns_and_persists_artifact(
+    tmp_path, small_corpus_with_codes
+):
+    """Build and reload an artifact with selected CSV metadata columns."""
     csv_path = tmp_path / "responses.csv"
     pd.DataFrame(
         {
-            "search": [row[0] for row in small_corpus],
-            "display": [row[1] for row in small_corpus],
+            "code": [row[0] for row in small_corpus_with_codes],
+            "search": [row[1] for row in small_corpus_with_codes],
+            "display": [row[2] for row in small_corpus_with_codes],
+            "source": ["test"] * len(small_corpus_with_codes),
         }
     ).to_csv(csv_path, index=False)
 
@@ -102,7 +106,9 @@ def test_builder_from_csv_loads_columns_and_persists_artifact(tmp_path, small_co
         csv_path,
         search_text_col="search",
         display_text_col="display",
+        metadata_cols=["code", "source"],
         retrievers=[PrefixRetrieverSpec()],
+        weights=WeightSpecs(specs=[PrefixWeightSpec()]),
         min_chars=3,
         max_suggestions=5,
         include_tied_suggestions=True,
@@ -115,15 +121,31 @@ def test_builder_from_csv_loads_columns_and_persists_artifact(tmp_path, small_co
     assert manifest["max_suggestions"] == 5
     assert manifest["include_tied_suggestions"] is True
     assert manifest["nec_suggestions_score_scale"] == pytest.approx(0.9)
-    assert manifest["corpus_size"] == len(small_corpus)
+    assert manifest["corpus_size"] == len(small_corpus_with_codes)
+    assert manifest["metadata_columns"] == ["code", "source"]
+
+    suggester = SAYTSuggester.from_artifact(artifact_dir)
+    assert suggester.suggest_with_scores("carpentry")[0].metadata == {
+        "code": "03986",
+        "source": "test",
+    }
+    assert suggester.suggest_with_scores("waxing")[0].metadata == {
+        "code": "64223",
+        "source": "test",
+    }
 
 
-def test_builder_writes_manifest_and_corpus(tmp_path, small_corpus):
-    """Persist manifest metadata and cleaned corpus rows for an artifact."""
+@pytest.mark.parametrize("include_metadata", [False, True])
+def test_builder_writes_manifest_and_corpus(
+    tmp_path, small_corpus, small_corpus_metadata, include_metadata
+):
+    """Persist text pairs and optional metadata in the manifest and corpus."""
     artifact_dir = tmp_path / "artifact"
+    metadata_lookup = small_corpus_metadata if include_metadata else {}
 
     result = SAYTBuilder(
         small_corpus,
+        metadata_lookup=metadata_lookup,
         retrievers=[PrefixRetrieverSpec()],
         min_chars=3,
         max_suggestions=5,
@@ -150,11 +172,13 @@ def test_builder_writes_manifest_and_corpus(tmp_path, small_corpus):
             {"type": "prefix", "path": None, "config": {}},
         ],
         "weight_specs": [{"retriever_name": "prefix", "weights": 1.0}],
+        "metadata_columns": ["code", "source"] if include_metadata else [],
     }
     assert rows == [
         {
             "search_text": search_text,
             "display_text": display_text,
+            **metadata_lookup.get(display_text, {}),
         }
         for search_text, display_text in CleanCorpus.model_validate(small_corpus).rows
     ]

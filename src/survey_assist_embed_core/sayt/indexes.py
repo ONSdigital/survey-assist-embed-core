@@ -203,7 +203,10 @@ class DenseVectorIndex:
             labels = results["doc_label"].tolist()
             scores = results["score"].tolist()
             suggestions = [
-                Suggestion(display_text=label, score=score)
+                Suggestion(
+                    display_text=label,
+                    score=score,
+                )
                 for label, score in zip(labels, scores, strict=True)
                 if score > 0
             ]

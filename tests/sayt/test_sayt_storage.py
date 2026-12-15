@@ -72,10 +72,24 @@ def test_prepare_artifact_dir_handles_existing_paths(tmp_path):
     assert artifact_file.is_dir()
 
 
-def test_load_corpus_from_csv_downloads_gcs_inputs(monkeypatch, tmp_path):
-    """Resolve GCS CSV inputs to a local file before reading them."""
+@pytest.mark.parametrize(
+    ("metadata_cols", "expected_metadata"),
+    [
+        (None, {}),
+        (["code"], {"Dog": {"code": "01123"}}),
+        (["source"], {"Dog": {"source": "test"}}),
+        (["code", "source"], {"Dog": {"code": "01123", "source": "test"}}),
+    ],
+)
+def test_load_corpus_from_csv_downloads_gcs_inputs(
+    monkeypatch, tmp_path, metadata_cols, expected_metadata
+):
+    """Resolve GCS input and return text pairs with optional selected metadata."""
     csv_path = tmp_path / "source.csv"
-    csv_path.write_text("title,display\ndog,Dog\n", encoding="utf-8")
+    csv_path.write_text(
+        "code,title,display,source\n01123,dog,Dog,test\n",
+        encoding="utf-8",
+    )
 
     @contextmanager
     def fake_resolve_local_path(_path: str):
@@ -83,12 +97,84 @@ def test_load_corpus_from_csv_downloads_gcs_inputs(monkeypatch, tmp_path):
 
     monkeypatch.setattr(storage, "resolve_local_path", fake_resolve_local_path)
 
-    rows = storage.load_corpus_from_csv(
+    rows, metadata_lookup = storage.load_corpus_from_csv(
         "gs://bucket/source.csv",
         display_text_col="display",
+        metadata_cols=metadata_cols,
     )
 
     assert rows == [("dog", "Dog")]
+    assert metadata_lookup == expected_metadata
+
+
+@pytest.mark.parametrize("invalid_search", ["", "-9", "123", "!!!"])
+def test_load_corpus_from_csv_ignores_metadata_from_rejected_rows(
+    tmp_path, invalid_search
+):
+    """Do not let rejected search text claim metadata for a valid display."""
+    csv_path = tmp_path / "source.csv"
+    csv_path.write_text(
+        "title,display,code\n"
+        f"{invalid_search},Agriculture,WRONG\n"
+        "agriculture,Agriculture,01100\n",
+        encoding="utf-8",
+    )
+
+    rows, metadata_lookup = storage.load_corpus_from_csv(
+        csv_path,
+        display_text_col="display",
+        metadata_cols=["code"],
+    )
+    with pytest.warns(UserWarning, match="Skipping empty or invalid corpus item"):
+        corpus = CleanCorpus.from_corpus(rows, metadata_lookup=metadata_lookup)
+
+    assert corpus.rows == [("agriculture", "Agriculture")]
+    assert corpus.metadata_lookup == {"Agriculture": {"code": "01100"}}
+
+
+@pytest.mark.parametrize("empty_display", ["", "   "])
+def test_load_corpus_from_csv_preserves_metadata_with_blank_cells(
+    tmp_path, empty_display
+):
+    """Match display fallback keys and preserve blank metadata as strings."""
+    csv_path = tmp_path / "source.csv"
+    csv_path.write_text(
+        f"title,display,code\nagriculture,{empty_display},01100\nfarming,Farming,\n",
+        encoding="utf-8",
+    )
+
+    rows, metadata_lookup = storage.load_corpus_from_csv(
+        csv_path,
+        display_text_col="display",
+        metadata_cols=["code"],
+    )
+    with pytest.warns(UserWarning, match="using search text as display"):
+        corpus = CleanCorpus.from_corpus(rows, metadata_lookup=metadata_lookup)
+
+    assert corpus.rows == [
+        ("agriculture", "agriculture"),
+        ("farming", "Farming"),
+    ]
+    assert corpus.metadata_lookup == {
+        "agriculture": {"code": "01100"},
+        "Farming": {"code": ""},
+    }
+
+
+def test_load_corpus_from_csv_rejects_missing_metadata_column(tmp_path):
+    """Report a missing requested column even when other metadata exists."""
+    csv_path = tmp_path / "source.csv"
+    csv_path.write_text(
+        "title,display,source\ndog,Dog,test\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Column 'code' not found in CSV"):
+        storage.load_corpus_from_csv(
+            csv_path,
+            display_text_col="display",
+            metadata_cols=["source", "code"],
+        )
 
 
 def test_read_artifact_inputs_validate_missing_and_malformed_state(tmp_path):
@@ -101,14 +187,26 @@ def test_read_artifact_inputs_validate_missing_and_malformed_state(tmp_path):
 
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(
-        json.dumps({"artifact_type": "other", "artifact_version": 2}),
+        json.dumps(
+            {
+                "artifact_type": "other",
+                "artifact_version": 2,
+                "metadata_columns": None,
+            }
+        ),
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="Unsupported artifact type"):
         storage.read_artifact_manifest(artifact_dir=tmp_path)
 
     manifest_path.write_text(
-        json.dumps({"artifact_type": "sayt", "artifact_version": 999}),
+        json.dumps(
+            {
+                "artifact_type": "sayt",
+                "artifact_version": 999,
+                "metadata_columns": None,
+            }
+        ),
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="Unsupported artifact version"):
@@ -222,6 +320,45 @@ def test_read_artifact_manifest_defaults_missing_runtime_settings(
 
     assert manifest.include_tied_suggestions is expected_ties
     assert manifest.nec_suggestions_score_scale == pytest.approx(expected_scale)
+
+
+@pytest.mark.parametrize(
+    ("extra_fields", "expected_columns"),
+    [
+        ({}, ()),
+        ({"metadata_columns": []}, ()),
+        ({"metadata_columns": ["code", "source"]}, ("code", "source")),
+    ],
+)
+def test_read_artifact_manifest_metadata_columns(
+    artifact_manifest_path, extra_fields, expected_columns
+):
+    """Support legacy manifests and preserve declared metadata columns."""
+    payload = json.loads(artifact_manifest_path.read_text(encoding="utf-8"))
+    payload.update(extra_fields)
+    artifact_manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    manifest = storage.read_artifact_manifest(
+        artifact_dir=artifact_manifest_path.parent
+    )
+
+    assert manifest.metadata_columns == expected_columns
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [None, [1], ["code", "code"], [""], ["search_text"], ["display_text"]],
+)
+def test_read_artifact_manifest_rejects_invalid_metadata_columns(
+    artifact_manifest_path, columns
+):
+    """Reject malformed metadata instead of treating it as absent."""
+    payload = json.loads(artifact_manifest_path.read_text(encoding="utf-8"))
+    payload["metadata_columns"] = columns
+    artifact_manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        storage.read_artifact_manifest(artifact_dir=artifact_manifest_path.parent)
 
 
 def test_storage_helper_validation_errors():

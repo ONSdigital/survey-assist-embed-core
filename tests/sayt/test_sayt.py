@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from survey_assist_embed_core.sayt import (
     NgramRetrieverSpec,
@@ -68,12 +69,71 @@ def test_empty_corpus_after_filtering_raises():
         SAYTSuggester(corpus)
 
 
-def test_clean_corpus_rows_are_search_display_pairs(small_corpus):
-    """Each cleaned row is a (search_text, display_text) pair with no identifier."""
-    corpus = CleanCorpus.model_validate(small_corpus)
+def test_clean_corpus_rows_are_search_display_pairs(
+    small_corpus, small_corpus_metadata
+):
+    """Keep metadata separate from cleaned search/display pairs."""
+    corpus = CleanCorpus.from_corpus(
+        small_corpus, metadata_lookup=small_corpus_metadata
+    )
 
     assert len(corpus.rows) == len(small_corpus)
     assert all(len(row) == 2 for row in corpus.rows)
+    assert corpus.metadata_lookup == small_corpus_metadata
+
+
+def test_clean_corpus_copies_supplied_metadata():
+    """Keep caller changes to metadata dictionaries out of the corpus."""
+    metadata_lookup = {"Car Wash": {"code": "15489"}}
+    corpus = CleanCorpus.from_corpus(
+        [("car wash", "Car Wash")],
+        metadata_lookup=metadata_lookup,
+    )
+
+    metadata_lookup["Car Wash"]["code"] = "changed"
+    metadata_lookup["Dog grooming"] = {"code": "12345"}
+
+    assert corpus.metadata_lookup == {"Car Wash": {"code": "15489"}}
+
+
+def test_suggestion_metadata_changes_do_not_affect_later_results(
+    small_corpus, small_corpus_metadata
+):
+    """Keep returned metadata independent of both corpus and caller data."""
+    suggester = SAYTSuggester(
+        small_corpus,
+        metadata_lookup=small_corpus_metadata,
+        retrievers=[PrefixRetrieverSpec()],
+        weights=WeightSpecs(specs=[PrefixWeightSpec()]),
+    )
+    suggestion = suggester.suggest_with_scores("dog")[0]
+    suggestion.metadata["code"] = "changed"
+    suggestion.metadata["extra"] = "new"
+
+    assert suggester.suggest_with_scores("dog")[0].metadata == {
+        "code": "12345",
+        "source": "test",
+    }
+    assert small_corpus_metadata["Dog grooming"] == {
+        "code": "12345",
+        "source": "test",
+    }
+
+
+@pytest.mark.parametrize("invalid_value", [15489, None, ["15489"]])
+def test_attach_metadata_rejects_non_string_values_without_replacing_lookup(
+    invalid_value,
+):
+    """Reject invalid metadata before modifying the previously attached lookup."""
+    corpus = CleanCorpus.from_corpus(
+        [("car wash", "Car Wash")],
+        metadata_lookup={"Car Wash": {"code": "15489"}},
+    )
+
+    with pytest.raises(ValidationError, match=r"Car Wash\.code"):
+        corpus.attach_metadata({"Car Wash": {"code": invalid_value}})
+
+    assert corpus.metadata_lookup == {"Car Wash": {"code": "15489"}}
 
 
 def test_clean_corpus_rows_are_sorted_by_search_and_display():
@@ -127,16 +187,28 @@ def test_clean_corpus_model_dump_excludes_derived_lookup_dicts(small_corpus):
     assert dumped["rows"] == corpus.rows
 
 
-def test_clean_corpus_restores_persisted_rows(small_corpus):
-    """Restore cleaned corpus rows exactly as persisted search/display pairs."""
+@pytest.mark.parametrize("include_metadata", [False, True])
+def test_clean_corpus_restores_persisted_rows(
+    small_corpus, small_corpus_metadata, include_metadata
+):
+    """Restore text pairs and optional metadata without re-cleaning the rows."""
     corpus = CleanCorpus.model_validate(small_corpus)
+    metadata_lookup = small_corpus_metadata if include_metadata else {}
 
     restored = CleanCorpus.from_persisted_rows(
-        [PersistedCorpusRow(*row) for row in corpus.rows]
+        [
+            PersistedCorpusRow(*row, metadata=metadata_lookup[row[1]])
+            if include_metadata
+            else PersistedCorpusRow(*row)
+            for row in corpus.rows
+        ]
     )
 
     assert restored.rows == corpus.rows
     assert restored.model_dump() == corpus.model_dump()
+    assert restored.metadata_lookup == {
+        display: metadata_lookup.get(display, {}) for _, display in corpus.rows
+    }
 
 
 def test_clean_corpus_rejects_non_iterable_input():
@@ -153,14 +225,23 @@ def test_clean_corpus_warns_and_falls_back_when_display_is_missing():
     assert corpus.rows[0][1] == "Car wash"
 
 
-def test_from_csv_builds_and_suggests(tmp_path, small_corpus):
-    """Build from CSV and apply the configured tie policy and NEC scaling."""
+@pytest.mark.parametrize("metadata_cols", [None, ["code", "source"], ["code"]])
+def test_from_csv_builds_and_suggests(
+    tmp_path, small_corpus, small_corpus_metadata, metadata_cols
+):
+    """Preserve optional CSV metadata through ranking and NEC scaling."""
     corpus = [*small_corpus, ("Car services", "Other car services")]
+    metadata_lookup = {
+        **small_corpus_metadata,
+        "Other car services": {"code": "99999", "source": "test"},
+    }
     csv_path = tmp_path / "responses.csv"
     df = pd.DataFrame(
         {
             "search": [x[0] for x in corpus],
             "display": [x[1] for x in corpus],
+            "code": [metadata_lookup[display]["code"] for _, display in corpus],
+            "source": [metadata_lookup[display]["source"] for _, display in corpus],
         }
     )
     df.to_csv(csv_path, index=False)
@@ -169,6 +250,7 @@ def test_from_csv_builds_and_suggests(tmp_path, small_corpus):
         str(csv_path),
         search_text_col="search",
         display_text_col="display",
+        metadata_cols=metadata_cols,
         retrievers=[PrefixRetrieverSpec()],
         min_chars=3,
         max_suggestions=2,
@@ -182,12 +264,16 @@ def test_from_csv_builds_and_suggests(tmp_path, small_corpus):
     assert suggester.get_config().settings.nec_suggestions_score_scale == pytest.approx(
         0.9
     )
-    scores = {
-        suggestion.display_text: suggestion.score
-        for suggestion in suggester.suggest_with_scores("car", num_suggestions=10)
-    }
+    suggestions = suggester.suggest_with_scores("car", num_suggestions=10)
+    scores = {suggestion.display_text: suggestion.score for suggestion in suggestions}
     assert scores["Other car services"] == pytest.approx(0.9)
     assert scores["Car Wash"] == pytest.approx(1.0)
+    for suggestion in suggestions:
+        expected_metadata = {
+            column: metadata_lookup[suggestion.display_text][column]
+            for column in (metadata_cols or [])
+        }
+        assert suggestion.metadata == expected_metadata
 
 
 def test_from_csv_uses_search_column_as_default_display(tmp_path, small_corpus):
@@ -1115,13 +1201,22 @@ def test_update_weights_rejects_zero_total_without_replacing_current_weights(
     assert prefix_suggester.suggest("car")
 
 
-def test_suggestion_model_dump_is_api_friendly() -> None:
+@pytest.mark.parametrize(
+    "extra_fields",
+    [
+        {},
+        {"metadata": {"code": "15489", "source": "test"}},
+        {"metadata": {"code": "02547"}},
+    ],
+)
+def test_suggestion_model_dump_is_api_friendly(extra_fields) -> None:
     """Expose a simple serialisable payload for endpoint responses."""
-    suggestion = Suggestion(display_text="Car Wash", score=0.75)
+    suggestion = Suggestion(display_text="Car Wash", score=0.75, **extra_fields)
 
     assert suggestion.model_dump() == {
         "display_text": "Car Wash",
         "score": 0.75,
+        "metadata": extra_fields.get("metadata", {}),
     }
 
 
