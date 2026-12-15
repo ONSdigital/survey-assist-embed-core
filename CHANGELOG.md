@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unrealeased]
 
+## [0.3.3] - 2026-12-15
+
+### Added
+
+- Allow for optional metadata to be included in corpus, including persistence in artifacts
+- CSV metadata column selection through the `metadata_cols` parameter on `SAYTBuilder.from_csv()` and `SAYTSuggester.from_csv()`, for example `metadata_cols=["code", "some_other_column"]`.
+
+### Changed
+
+- Pinned pipx version to 1.19.2 in ci.yml to avoid issues with Github runners and the latest versions of pipx
+- `load_corpus_from_csv()` now returns `(rows, metadata_lookup)` instead of rows alone.
+
 ## [0.3.2] - 2026-12-04
 
 ### Added
