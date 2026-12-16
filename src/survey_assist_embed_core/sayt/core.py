@@ -19,13 +19,15 @@ from pydantic import (
 )
 
 _WS_RE = re.compile(r"\s+")
-_NON_ALNUM_SPACE_RE = re.compile(r"[^a-z ]+")
+_NON_ALNUM_SPACE_RE = re.compile(r"[^a-z0-9 ]+")
 
 
 def _normalise(text: object) -> str:
     if not isinstance(text, str):
         return ""
     text = text.strip().lower()
+    if text == "-9":
+        return ""
     text = _NON_ALNUM_SPACE_RE.sub(" ", text)
     text = _WS_RE.sub(" ", text).strip()
     return text
@@ -191,7 +193,7 @@ class CleanCorpus(BaseModel):
         for item in corpus:
             item_tuple = item if isinstance(item, tuple) else (item, item)
             text = _normalise(item_tuple[0])
-            if not text or text == "-9":
+            if not text:
                 warnings.warn(
                     f"Skipping empty or invalid corpus item: {item!r}",
                     stacklevel=2,
