@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unrealeased]
 
+### Fixed
+
+- Fixed SAYT search text normalisation to preserve numbers while continuing to reject the -9 invalid-value sentinel.
+
 ## [0.3.3] - 2026-12-15
 
 ### Added
