@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pinned pipx version to 1.19.2 in ci.yml to avoid issues with Github runners and the latest versions of pipx
 - `load_corpus_from_csv()` now returns `(rows, metadata_lookup)` instead of rows alone.
 
+### Fixed
+
+- Fixed SAYT text normalisation to preserve numbers in corpus entries and queries, and removed special handling of -9.
+
+
 ## [0.3.2] - 2026-12-04
 
 ### Added

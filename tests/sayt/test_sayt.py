@@ -61,12 +61,30 @@ def test_constructor_rejects_unknown_kwargs(small_corpus):
 
 def test_empty_corpus_after_filtering_raises():
     """Raise when corpus normalisation removes every input row."""
-    corpus = [None, " ", "-9", ("-9", "ignored")]
+    corpus = [None, " ", "!!!", ("!!!", "ignored"), (" \t\n", "ignored")]
     with (
         pytest.warns(UserWarning, match="Skipping empty or invalid corpus item"),
         pytest.raises(ValueError, match="corpus is empty"),
     ):
         SAYTSuggester(corpus)
+
+
+@pytest.mark.parametrize(
+    ("search_text", "expected"),
+    [
+        ("Level 2 Teacher", "level 2 teacher"),
+        ("  Level 2:\nTeaching   Assistant!  ", "level 2 teaching assistant"),
+        ("123", "123"),
+        ("9", "9"),
+        ("-9", "9"),
+        (" \t-9\n", "9"),
+    ],
+)
+def test_clean_corpus_preserves_numbers(search_text, expected):
+    """Preserve digits while normalising punctuation and whitespace."""
+    corpus = CleanCorpus.from_corpus([(search_text, "Display text")])
+
+    assert corpus.rows == [(expected, "Display text")]
 
 
 def test_clean_corpus_rows_are_search_display_pairs(

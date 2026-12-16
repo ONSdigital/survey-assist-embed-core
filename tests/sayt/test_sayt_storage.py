@@ -107,7 +107,7 @@ def test_load_corpus_from_csv_downloads_gcs_inputs(
     assert metadata_lookup == expected_metadata
 
 
-@pytest.mark.parametrize("invalid_search", ["", "-9", "123", "!!!"])
+@pytest.mark.parametrize("invalid_search", ["", "!!!"])
 def test_load_corpus_from_csv_ignores_metadata_from_rejected_rows(
     tmp_path, invalid_search
 ):
