@@ -26,8 +26,6 @@ def _normalise(text: object) -> str:
     if not isinstance(text, str):
         return ""
     text = text.strip().lower()
-    if text == "-9":
-        return ""
     text = _NON_ALNUM_SPACE_RE.sub(" ", text)
     text = _WS_RE.sub(" ", text).strip()
     return text

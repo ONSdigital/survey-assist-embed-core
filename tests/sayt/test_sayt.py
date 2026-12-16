@@ -61,7 +61,7 @@ def test_constructor_rejects_unknown_kwargs(small_corpus):
 
 def test_empty_corpus_after_filtering_raises():
     """Raise when corpus normalisation removes every input row."""
-    corpus = [None, " ", "-9", ("-9", "ignored"), (" \t-9\n", "ignored")]
+    corpus = [None, " ", "!!!", ("!!!", "ignored"), (" \t\n", "ignored")]
     with (
         pytest.warns(UserWarning, match="Skipping empty or invalid corpus item"),
         pytest.raises(ValueError, match="corpus is empty"),
@@ -76,6 +76,8 @@ def test_empty_corpus_after_filtering_raises():
         ("  Level 2:\nTeaching   Assistant!  ", "level 2 teaching assistant"),
         ("123", "123"),
         ("9", "9"),
+        ("-9", "9"),
+        (" \t-9\n", "9"),
     ],
 )
 def test_clean_corpus_preserves_numbers(search_text, expected):

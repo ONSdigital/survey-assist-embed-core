@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fixed SAYT search text normalisation to preserve numbers while continuing to reject the -9 invalid-value sentinel.
+- Fixed SAYT text normalisation to preserve numbers in corpus entries and queries, and removed special handling of -9.
 
 
 ## [0.3.2] - 2026-12-04
